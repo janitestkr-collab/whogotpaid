@@ -88,6 +88,15 @@ function toPct(val) {
   return Math.abs(n) <= 1.0001 ? n * 100 : n;
 }
 
+function formatSignedPct(val, decimals = 1) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return '—';
+  const threshold = 0.5 / 10 ** decimals;
+  const norm = Math.abs(n) < threshold ? 0 : n;
+  if (norm === 0) return `${(0).toFixed(decimals)}%`;
+  return `${norm > 0 ? '+' : ''}${norm.toFixed(decimals)}%`;
+}
+
 function formatUsdCompact(v) {
   const n = Number(v);
   if (!Number.isFinite(n)) return '—';
@@ -131,7 +140,7 @@ function updateSlotPill(slot) {
   const el = $('slotValue');
   if (!el) return;
   if (slot && Number.isFinite(Number(slot))) {
-    el.textContent = `SOLANA SLOT #${Number(slot).toLocaleString('en-US')}`;
+    el.textContent = `Solana slot #${Number(slot).toLocaleString('en-US')}`;
   }
 }
 
@@ -274,8 +283,9 @@ function renderDossier(dossier) {
   const deltaEl = $('heroDelta');
   const chg = Number(token.priceChange24hPct);
   if (Number.isFinite(chg)) {
-    deltaEl.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(1)}% 24h`;
-    deltaEl.className = `mono token-delta ${chg >= 0 ? 'up' : 'down'}`;
+    const chgNorm = Math.abs(chg) < 0.05 ? 0 : chg;
+    deltaEl.textContent = `${formatSignedPct(chgNorm, 1)} 24h`;
+    deltaEl.className = `mono token-delta ${chgNorm >= 0 ? 'up' : 'down'}`;
   } else {
     deltaEl.textContent = '24h —';
     deltaEl.className = 'mono token-delta';
@@ -287,10 +297,10 @@ function renderDossier(dossier) {
   const tier = String(dossier.dataTier || 'PUBLIC_FALLBACK').toUpperCase();
   const tierText =
     tier === 'ANALYST'
-      ? 'LIVE COINGECKO ANALYST + SOLANA RPC'
+      ? 'Live CoinGecko Analyst + Solana RPC'
       : tier === 'SNAPSHOT_VERIFIED'
-        ? 'VERIFIED SNAPSHOT + LIVE RPC'
-        : 'PUBLIC 300-TRADE PREVIEW';
+        ? 'Verified snapshot + live RPC'
+        : 'Public 300-trade preview';
   const tierCls =
     tier === 'ANALYST' ? 'tier-analyst' : tier === 'SNAPSHOT_VERIFIED' ? 'tier-snapshot' : 'tier-fallback';
 
@@ -339,9 +349,7 @@ function renderDossier(dossier) {
     kpiHmoCaption.textContent = `${capMeta.auditedDexWhales} DEX whales audited · ${capMeta.cexTransferVaultsExcluded} CEX vaults excl.`;
   }
 
-  const holderStr = Number.isFinite(holderDelta)
-    ? `${holderDelta >= 0 ? '+' : ''}${holderDelta.toFixed(1)}%`
-    : '—';
+  const holderStr = formatSignedPct(holderDelta, 1);
   const kpiHolder = $('kpiRealized');
   kpiHolder.textContent = holderStr;
   kpiHolder.className = `kpi-value mono ${holderDelta > 15 ? 'tone-amber' : ''}`;
@@ -445,7 +453,7 @@ function renderWinnerLedger(dossier) {
 
   if (winners.length === 0) {
     listEl.innerHTML =
-      '<div style="padding:18px 0;color:#5C5852;font-size:0.82rem;">No non-bot realized winner breakdown available for this asset (e.g., pre-2023 base asset or recent preview mode). Inspect Cap-Table &amp; Solana RPC audit at right.</div>';
+      '<div style="padding:18px 0;color:#5C5852;font-size:0.875rem;">No non-bot realized winner breakdown available for this asset (e.g., pre-2023 base asset or recent preview mode). Inspect Cap-Table &amp; Solana RPC audit at right.</div>';
     return;
   }
 
@@ -572,21 +580,21 @@ function renderCapTableStrip(dossier) {
   if (capTitleEl) {
     const auditedN = capMeta ? capMeta.auditedDexWhales : validWhales.length;
     const cexM = capMeta ? capMeta.cexTransferVaultsExcluded : 0;
-    capTitleEl.textContent = `${auditedN} DEX cost-basis whales audited · ${cexM} CEX/transfer vaults excluded`;
+    capTitleEl.textContent = `Exhibit C: ${auditedN} DEX cost-basis whales audited · ${cexM} CEX/transfer vaults excluded`;
   }
 
   if (validWhales.length === 0 || nowPrice <= 0) {
     wrap.innerHTML =
-      '<div style="padding:26px 8px;text-align:center;color:#5C5852;font-size:0.8rem;">No DEX swap cost-basis records in top-40 holders (all top wallets are CEX/transfer vaults).</div>';
+      '<div style="padding:26px 8px;text-align:center;color:#5C5852;font-size:0.8125rem;">No DEX swap cost-basis records in top-40 holders (all top wallets are CEX/transfer vaults).</div>';
     return;
   }
 
-  const W = 460;
-  const H = 148;
-  const padL = 22;
-  const padR = 22;
-  const padT = 26;
-  const padB = 34;
+  const W = 480;
+  const H = 168;
+  const padL = 20;
+  const padR = 20;
+  const padT = 32;
+  const padB = 36;
   const plotW = W - padL - padR;
 
   // Use log10 scale clamped to [nowPrice/20, nowPrice*20] so outliers never crush the strip
@@ -634,42 +642,42 @@ function renderCapTableStrip(dossier) {
       y: padT,
       width: Math.max(0, padL + plotW - nowX),
       height: axisY - padT,
-      fill: 'rgba(184, 107, 20, 0.06)',
+      fill: 'rgba(147, 80, 10, 0.06)',
     })
   );
 
-  // Subtle inline zone directional labels
-  if (nowX - padL > 72) {
+  // Crisp inline zone directional labels (WCAG AA full opacity)
+  if (nowX - padL > 96) {
     svg.appendChild(
       sEl(
         'text',
         {
           x: padL + 6,
-          y: padT + 11,
+          y: padT + 16,
           'text-anchor': 'start',
           fill: '#C42B2B',
-          'fill-opacity': 0.72,
+          'fill-opacity': 1,
           'font-family': 'JetBrains Mono, ui-monospace, monospace',
-          'font-size': 8.5,
-          'font-weight': 600,
+          'font-size': 12,
+          'font-weight': 700,
         },
         '← IN PROFIT'
       )
     );
   }
-  if (padL + plotW - nowX > 82) {
+  if (padL + plotW - nowX > 106) {
     svg.appendChild(
       sEl(
         'text',
         {
           x: padL + plotW - 6,
-          y: padT + 11,
+          y: padT + 16,
           'text-anchor': 'end',
-          fill: '#B86B14',
-          'fill-opacity': 0.78,
+          fill: '#93500A',
+          'fill-opacity': 1,
           'font-family': 'JetBrains Mono, ui-monospace, monospace',
-          'font-size': 8.5,
-          'font-weight': 600,
+          'font-size': 12,
+          'font-weight': 700,
         },
         'UNDERWATER →'
       )
@@ -700,16 +708,17 @@ function renderCapTableStrip(dossier) {
       'stroke-dasharray': '3 2',
     })
   );
+  const nowLabelX = Math.max(padL + 54, Math.min(padL + plotW - 54, nowX));
   svg.appendChild(
     sEl(
       'text',
       {
-        x: nowX,
-        y: padT - 9,
+        x: nowLabelX,
+        y: padT - 10,
         'text-anchor': 'middle',
         fill: '#141413',
         'font-family': 'JetBrains Mono, ui-monospace, monospace',
-        'font-size': 9.5,
+        'font-size': 12.5,
         'font-weight': 700,
       },
       `NOW ${formatPriceCompact(nowPrice)}`
@@ -726,7 +735,7 @@ function renderCapTableStrip(dossier) {
         'text-anchor': 'start',
         fill: '#5C5852',
         'font-family': 'JetBrains Mono, ui-monospace, monospace',
-        'font-size': 9.5,
+        'font-size': 12,
       },
       formatPriceCompact(minBound)
     )
@@ -740,7 +749,7 @@ function renderCapTableStrip(dossier) {
         'text-anchor': 'end',
         fill: '#5C5852',
         'font-family': 'JetBrains Mono, ui-monospace, monospace',
-        'font-size': 9.5,
+        'font-size': 12,
       },
       formatPriceCompact(maxBound)
     )
@@ -751,11 +760,11 @@ function renderCapTableStrip(dossier) {
   validWhales.slice(0, 40).forEach((h, idx) => {
     const cx = xOf(Number(h.avgBuyUsd));
     const lane = (idx % 5) / 4; // 5 clean horizontal lanes
-    const cy = padT + 14 + lane * (axisY - padT - 28);
+    const cy = padT + 28 + lane * (axisY - padT - 40);
     const weight = Math.sqrt(Math.max(0, Number(h.valueUsd || 0)) / maxVal);
-    const r = 3.8 + weight * 4.5;
+    const r = 4 + weight * 4.5;
     const isUnderwater = Boolean(h.underwater ?? Number(h.avgBuyUsd) > nowPrice);
-    const fill = isUnderwater ? '#B86B14' : '#C42B2B';
+    const fill = isUnderwater ? '#93500A' : '#C42B2B';
 
     const circle = sEl('circle', {
       cx: cx.toFixed(1),
@@ -855,7 +864,7 @@ function renderOnChainReceipts(dossier) {
       return `<div class="receipt-item">
         <div class="receipt-item-head">
           <span class="receipt-kind ${isCounter ? 'counter' : ''}">${isCounter ? 'COUNTER-CLAIM' : 'FACT-STAMP'}</span>
-          <span class="mono" style="font-size:0.68rem;color:#5C5852;">
+          <span class="mono" style="font-size:0.75rem;color:#5C5852;">
             ${r.slot ? `Slot #${esc(r.slot)} · ` : ''}
             <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(shortAddr(r.signature || 'tx'))} ↗</a>
           </span>
@@ -905,7 +914,7 @@ function renderFactCheckDrawer(dossier) {
   const excluded = Array.isArray(dossier?.paystub?.excludedAccounts) ? dossier.paystub.excludedAccounts : [];
   const capMeta = dossier?.paystub?.capTableMeta || null;
   const cohortBanner = capMeta
-    ? `<div class="mono" style="font-size:0.72rem;color:#5C5852;margin-bottom:8px;padding:6px 8px;background:#F2ECE3;border:1px solid #DDD6C9;border-radius:3px;">${esc(capMeta.auditedDexWhales)} DEX cost-basis whales audited (${esc(capMeta.fromTopHolders)} top_holders + ${esc(capMeta.fromTopTraders)} retained winners) · ${esc(capMeta.cexTransferVaultsExcluded)} CEX/transfer vaults excluded · ${esc(capMeta.hftBotsExcluded)} HFT/MEV bots stripped</div>`
+    ? `<div class="mono" style="font-size:0.75rem;color:#5C5852;margin-bottom:8px;padding:6px 8px;background:#F2ECE3;border:1px solid #DDD6C9;border-radius:3px;">${esc(capMeta.auditedDexWhales)} DEX cost-basis whales audited (${esc(capMeta.fromTopHolders)} top_holders + ${esc(capMeta.fromTopTraders)} retained winners) · ${esc(capMeta.cexTransferVaultsExcluded)} CEX/transfer vaults excluded · ${esc(capMeta.hftBotsExcluded)} HFT/MEV bots stripped</div>`
     : '';
   if (excluded.length > 0) {
     hygieneWrap.innerHTML =
@@ -1019,7 +1028,7 @@ async function handleExportPngModal() {
           <button type="button" class="btn-secondary" id="modalCopyPng">Copy PNG to Clipboard</button>
           <button type="button" class="btn-cobalt" id="modalShareX">Copy PNG &amp; Share to X</button>
         </div>
-        <p style="margin:0;font-size:0.74rem;color:#5C5852;">
+        <p style="margin:0;font-size:0.75rem;color:#5C5852;">
           Rendered client-side at 2× Retina (2400×1260 → 1200×630 PNG · 0ms server CPU) with CoinGecko attribution &amp; report digest.
         </p>
       `
@@ -1114,7 +1123,7 @@ async function handlePublishPermalink() {
           <button type="button" class="btn-cobalt" id="btnSharePermalinkX">Share Permalink on X</button>
         </div>
         <img class="evidence-preview-img" src="${card.dataUrl}" alt="Published OG Card Preview" />
-        <p style="margin:0;font-size:0.74rem;color:#5C5852;">
+        <p style="margin:0;font-size:0.75rem;color:#5C5852;">
           OG Image: <span class="mono">${esc(out.ogImageUrl)}</span> · Size: ${(card.bytes / 1024).toFixed(1)} KB${out.deduped ? ' · Deduplicated snapshot reused (0 KV writes)' : ''}.
         </p>
       `
@@ -1139,7 +1148,7 @@ function openBlinkModal() {
     'SOLANA ACTIONS v2.1.3 BLINK',
     `Stamp $${sym} Forensic Receipt On-Chain`,
     `
-      <p style="margin:0;font-size:0.84rem;color:#5C5852;">
+      <p style="margin:0;font-size:0.875rem;color:#5C5852;">
         Anchor this dossier's SHA-256 digest onto Solana Mainnet via <strong>SPL Memo v2</strong> (0 SOL protocol fee — standard Solana network fee only) with a deterministic read-only reference key so it automatically appears in the Zero-DB ledger.
       </p>
 

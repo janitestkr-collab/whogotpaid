@@ -16,6 +16,15 @@ function toPct(v) {
   return Math.abs(n) <= 1.0001 ? n * 100 : n;
 }
 
+function formatSignedPct(v, decimals = 1) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '—';
+  const threshold = 0.5 / 10 ** decimals;
+  const norm = Math.abs(n) < threshold ? 0 : n;
+  if (norm === 0) return `${(0).toFixed(decimals)}%`;
+  return `${norm > 0 ? '+' : ''}${norm.toFixed(decimals)}%`;
+}
+
 function formatUsdCompact(v) {
   const n = Number(v);
   if (!Number.isFinite(n)) return '—';
@@ -192,10 +201,22 @@ function drawMiniCanyon(ctx, x, y, w, h, dossier) {
     maxP += pad;
   }
 
+  const spotPrice = points[points.length - 1]?.priceUsd || Number(dossier?.token?.priceUsd || 0);
+  const allBands = [];
+  if (sell > 0) allBands.push({ val: sell, color: '#C42B2B', bg: '#FCEAEA', label: 'SELL CEIL', dashed: false });
+  if (cost > 0) allBands.push({ val: cost, color: '#93500A', bg: '#FDF3E7', label: 'DEX COST', dashed: true });
+  if (buy > 0) allBands.push({ val: buy, color: '#1B6E4B', bg: '#E8F5EE', label: 'BUY FLOOR', dashed: false });
+
+  const aboveBands = allBands.filter((b) => b.val > maxP).sort((a, b) => b.val - a.val);
+  const inScaleBands = allBands.filter((b) => b.val >= minP && b.val <= maxP);
+
+  const plotGy = aboveBands.length > 0 ? gy + 26 : gy;
+  const plotGh = aboveBands.length > 0 ? gh - 26 : gh;
+
   const xAt = (i) => gx + (gw * i) / (points.length - 1);
   const yP = (v) => {
     const c = Math.max(minP, Math.min(maxP, v));
-    return gy + gh - ((c - minP) / Math.max(1e-12, maxP - minP)) * gh;
+    return plotGy + plotGh - ((c - minP) / Math.max(1e-12, maxP - minP)) * plotGh;
   };
 
   // Holder wave background
@@ -204,7 +225,7 @@ function drawMiniCanyon(ctx, x, y, w, h, dossier) {
     const hVals = holders.map((p) => p.holderCount);
     const minH = Math.min(...hVals) * 0.88;
     const maxH = Math.max(...hVals) * 1.05;
-    const yH = (v) => gy + gh - ((v - minH) / Math.max(1, maxH - minH)) * gh;
+    const yH = (v) => plotGy + plotGh - ((v - minH) / Math.max(1, maxH - minH)) * plotGh;
 
     ctx.beginPath();
     let started = false;
@@ -214,7 +235,7 @@ function drawMiniCanyon(ctx, x, y, w, h, dossier) {
       const px = xAt(idx);
       const py = yH(pt.holderCount);
       if (!started) {
-        ctx.moveTo(px, gy + gh);
+        ctx.moveTo(px, plotGy + plotGh);
         ctx.lineTo(px, py);
         started = true;
       } else {
@@ -223,22 +244,61 @@ function drawMiniCanyon(ctx, x, y, w, h, dossier) {
       lastX = px;
     });
     if (started) {
-      ctx.lineTo(lastX, gy + gh);
+      ctx.lineTo(lastX, plotGy + plotGh);
       ctx.closePath();
       ctx.fillStyle = 'rgba(100, 116, 139, 0.16)';
       ctx.fill();
     }
   }
 
-  // Reference bands with vertical collision resolution (zero label overlap)
-  const bandDefs = [];
-  if (sell > 0) bandDefs.push({ val: sell, color: '#C42B2B', label: 'SELL CEIL', dashed: false, rawY: yP(sell) });
-  if (cost > 0) bandDefs.push({ val: cost, color: '#B86B14', label: 'DEX COST', dashed: true, rawY: yP(cost) });
-  if (buy > 0) bandDefs.push({ val: buy, color: '#1B6E4B', label: 'BUY FLOOR', dashed: false, rawY: yP(buy) });
+  // Off-scale top strip if any band exceeds maxP (never draw stacked clamped lines at ceiling)
+  if (aboveBands.length > 0) {
+    ctx.fillStyle = '#F7F2E8';
+    ctx.fillRect(gx, gy - 8, gw, 22);
+    ctx.strokeStyle = '#DDD6C9';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(gx + 0.5, gy - 7.5, gw - 1, 21);
+
+    ctx.font = '700 9.5px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillStyle = '#5C5852';
+    ctx.fillText('↑ OFF-SCALE', gx + 6, gy + 6.5);
+
+    let pxCursor = gx + 80;
+    for (const b of aboveBands) {
+      const mult = spotPrice > 0 ? b.val / spotPrice : 0;
+      const multTag = mult >= 1.5 ? ` (${mult >= 10 ? Math.round(mult) : mult.toFixed(1)}×)` : '';
+      const txt = `↑ ${b.label} ${formatPriceCompact(b.val)}${multTag}`;
+      const tw = ctx.measureText(txt).width + 10;
+      if (pxCursor + tw <= gx + gw - 4) {
+        ctx.fillStyle = b.bg;
+        ctx.fillRect(pxCursor, gy - 5, tw, 16);
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(pxCursor, gy - 5, tw, 16);
+        ctx.fillStyle = b.color;
+        ctx.fillText(txt, pxCursor + 5, gy + 6.5);
+        pxCursor += tw + 6;
+      }
+    }
+
+    // Subtle dashed ceiling break line at plotGy
+    ctx.save();
+    ctx.strokeStyle = '#93500A';
+    ctx.lineWidth = 1.1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(gx, plotGy);
+    ctx.lineTo(gx + gw, plotGy);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Reference bands with vertical collision resolution (two-pass: all lines first, all opaque pills last!)
+  const bandDefs = inScaleBands.map((b) => ({ ...b, rawY: yP(b.val) }));
 
   bandDefs.sort((a, b) => a.rawY - b.rawY);
-  const minPillY = gy + 4;
-  const maxPillY = gy + gh - 20;
+  const minPillY = plotGy + 4;
+  const maxPillY = plotGy + plotGh - 20;
   const minGap = 20;
   for (const b of bandDefs) {
     b.pillY = Math.max(minPillY, Math.min(maxPillY, b.rawY - 18));
@@ -258,6 +318,7 @@ function drawMiniCanyon(ctx, x, y, w, h, dossier) {
     }
   }
 
+  // Pass 1: Draw ALL horizontal dashed/solid band lines first
   for (const b of bandDefs) {
     ctx.save();
     ctx.strokeStyle = b.color;
@@ -268,21 +329,9 @@ function drawMiniCanyon(ctx, x, y, w, h, dossier) {
     ctx.lineTo(gx + gw, b.rawY);
     ctx.stroke();
     ctx.restore();
-
-    const text = `${b.label} ${formatPriceCompact(b.val)}`;
-    ctx.font = '700 10px "JetBrains Mono", ui-monospace, monospace';
-    const tw = ctx.measureText(text).width + 12;
-    const bx = gx + gw - tw - 2;
-    ctx.fillStyle = '#FBF8F3';
-    ctx.fillRect(bx, b.pillY, tw, 16);
-    ctx.strokeStyle = b.color;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(bx, b.pillY, tw, 16);
-    ctx.fillStyle = b.color;
-    ctx.fillText(text, bx + 6, b.pillY + 11.5);
   }
 
-  // Price curve
+  // Pass 2: Price curve & terminal dot
   ctx.beginPath();
   points.forEach((pt, idx) => {
     const px = xAt(idx);
@@ -295,7 +344,6 @@ function drawMiniCanyon(ctx, x, y, w, h, dossier) {
   ctx.lineJoin = 'round';
   ctx.stroke();
 
-  // Terminal dot
   const last = points[points.length - 1];
   ctx.beginPath();
   ctx.arc(xAt(points.length - 1), yP(last.priceUsd), 4.5, 0, Math.PI * 2);
@@ -304,6 +352,21 @@ function drawMiniCanyon(ctx, x, y, w, h, dossier) {
   ctx.strokeStyle = '#FFFFFF';
   ctx.lineWidth = 1.5;
   ctx.stroke();
+
+  // Pass 3: Draw ALL opaque pill badges last so lines never cross through pills
+  for (const b of bandDefs) {
+    const text = `${b.label} ${formatPriceCompact(b.val)}`;
+    ctx.font = '700 10px "JetBrains Mono", ui-monospace, monospace';
+    const tw = ctx.measureText(text).width + 12;
+    const bx = gx + gw - tw - 2;
+    ctx.fillStyle = '#FBF8F3';
+    ctx.fillRect(bx, b.pillY, tw, 16);
+    ctx.strokeStyle = b.color;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx, b.pillY, tw, 16);
+    ctx.fillStyle = b.color;
+    ctx.fillText(text, bx + 6, b.pillY + 11.5);
+  }
 
   // X-axis endpoints
   ctx.fillStyle = '#5C5852';
@@ -455,7 +518,7 @@ export async function renderEvidenceCardPng(dossier, options = {}) {
       label: 'HOUSE-MONEY OVERHANG',
       val: hmoPct != null ? `${hmoPct.toFixed(1)}%` : '—',
       sub: 'Top-40 supply on free principal',
-      color: '#B86B14',
+      color: '#93500A',
       fontSize: 24,
     },
     {
@@ -467,7 +530,7 @@ export async function renderEvidenceCardPng(dossier, options = {}) {
     },
     {
       label: '30D HOLDER Δ / UWS',
-      val: `${Number.isFinite(holderDelta) ? `${holderDelta >= 0 ? '+' : ''}${holderDelta.toFixed(1)}%` : '—'} · ${uwsPct != null ? `${uwsPct.toFixed(0)}% UWS` : '—'}`,
+      val: `${formatSignedPct(holderDelta, 1)} · ${uwsPct != null ? `${uwsPct.toFixed(0)}% UWS` : '—'}`,
       sub: 'Crowd inflow · whales underwater',
       color: '#1B6E4B',
       fontSize: 20,

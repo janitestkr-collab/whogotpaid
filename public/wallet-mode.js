@@ -42,18 +42,39 @@ function fmtUsdPlain(v) {
   return `${sign}$${abs.toFixed(2)}`;
 }
 
+function formatSolCompact(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '—';
+  const abs = Math.abs(n);
+  if (abs >= 1e6) return `${(n / 1e6).toFixed(2)}M SOL`;
+  if (abs >= 1e4) return `${(n / 1e3).toFixed(1)}K SOL`;
+  if (abs >= 100) return `${n.toFixed(1)} SOL`;
+  if (abs >= 1) return `${n.toFixed(2)} SOL`;
+  return `${n.toFixed(3)} SOL`;
+}
+
+function toSentenceLabel(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return 'Active Solana wallet';
+  if (s === s.toUpperCase() && /[A-Z]/.test(s)) {
+    const lower = s.toLowerCase();
+    return (lower.charAt(0).toUpperCase() + lower.slice(1)).replace(/\bsolana\b/gi, 'Solana');
+  }
+  return s;
+}
+
 function derivePersona(data) {
   if (data?.persona && typeof data.persona === 'object' && data.persona.label) {
-    return data.persona;
+    return { ...data.persona, label: toSentenceLabel(data.persona.label) };
   }
   if (typeof data?.persona === 'string' && data.persona.trim()) {
-    const label = data.persona.trim().toUpperCase();
-    const tone = label.includes('HARVESTER')
+    const upper = data.persona.trim().toUpperCase();
+    const tone = upper.includes('HARVESTER')
       ? 'forest'
-      : label.includes('PAID')
+      : upper.includes('PAID')
         ? 'crimson'
         : 'amber';
-    return { label, tone, summary: data.personaSummary || '' };
+    return { label: toSentenceLabel(data.persona), tone, summary: data.personaSummary || '' };
   }
   const realized = Number(data?.summary?.realizedPnlUsd ?? data?.realizedUsd ?? data?.realizedPnlUsd ?? data?.totalRealizedUsd ?? 0);
   const unrealized = Number(data?.summary?.unrealizedPnlUsd ?? data?.unrealizedUsd ?? data?.unrealizedPnlUsd ?? data?.totalUnrealizedUsd ?? 0);
@@ -61,34 +82,34 @@ function derivePersona(data) {
 
   if (realized >= 100000 && tokens <= 2 && tokens > 0) {
     return {
-      label: 'SINGLE-TOKEN SNIPER',
+      label: 'Single-token sniper',
       tone: 'crimson',
       summary: 'Concentrated realized profit captured on one or two early Solana launches.',
     };
   }
   if (realized >= 50000 && realized > Math.abs(unrealized) * 0.5) {
     return {
-      label: 'SERIAL HARVESTER',
+      label: 'Serial harvester',
       tone: 'forest',
       summary: 'Consistently extracts realized USD profit across multiple Solana tokens.',
     };
   }
   if (unrealized > 25000 && realized < unrealized * 0.25) {
     return {
-      label: 'PAPER MILLIONAIRE',
+      label: 'Paper millionaire',
       tone: 'amber',
       summary: 'Substantial unrealized mark-to-market gains still exposed to exit liquidity.',
     };
   }
   if (realized < -500 || (realized <= 0 && unrealized < -500)) {
     return {
-      label: 'PAID THE WINNERS',
+      label: 'Paid the winners',
       tone: 'crimson',
       summary: 'Net cumulative buyer into higher-cost entries relative to top winner exits.',
     };
   }
   return {
-    label: 'ACTIVE SOLANA WALLET',
+    label: 'Active Solana wallet',
     tone: 'slate',
     summary: 'Verified on-chain Solana wallet audited via live Mainnet RPC & CoinGecko PnL.',
   };
@@ -159,7 +180,7 @@ export async function fetchPlotMyWallet(wallet, dossier) {
   const sellCeil = Number(dossier?.series?.bands?.winnerAvgSellUsd ?? dossier?.metrics?.winnerAvgSellUsd ?? 0);
   const currentPrice = Number(dossier?.token?.priceUsd ?? 0);
   const sym = dossier?.token?.symbol ? `$${dossier.token.symbol}` : 'this token';
-  const solBal = data?.solBalance != null ? `${Number(data.solBalance).toFixed(3)} SOL` : null;
+  const solBal = data?.solBalance != null ? formatSolCompact(data.solBalance) : null;
 
   if (pos && pos.avgBuyUsd > 0) {
     let comparison = `Pinned wallet <strong>${esc(shortAddr(wallet))}</strong> avg buy at <strong class="mono">${esc(formatPriceCompact(pos.avgBuyUsd))}</strong>`;
@@ -171,8 +192,9 @@ export async function fetchPlotMyWallet(wallet, dossier) {
         comparison += ` — <strong>${Math.abs(diffPct).toFixed(1)}% below</strong> Top-20 winners' sell ceiling (${esc(formatPriceCompact(sellCeil))}).`;
       }
     } else if (currentPrice > 0) {
-      const pnlPct = ((currentPrice - pos.avgBuyUsd) / pos.avgBuyUsd) * 100;
-      comparison += ` (${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(1)}% vs. current price).`;
+      const rawPnlPct = ((currentPrice - pos.avgBuyUsd) / pos.avgBuyUsd) * 100;
+      const pnlPct = Math.abs(rawPnlPct) < 0.05 ? 0 : rawPnlPct;
+      comparison += ` (${pnlPct > 0 ? '+' : ''}${pnlPct.toFixed(1)}% vs. current price).`;
     }
 
     return {
@@ -218,7 +240,7 @@ export async function renderWalletPaystubView({
 }) {
   if (!containerEl) return;
   containerEl.innerHTML =
-    '<div class="exhibit-plate"><div class="exhibit-kicker">SOLANA WALLET PAYSTUB</div><p style="margin:8px 0 0;color:#5C5852;">Auditing wallet realized PnL &amp; live Solana Mainnet RPC balance…</p></div>';
+    '<div class="exhibit-plate"><div class="exhibit-kicker">Solana wallet paystub</div><p style="margin:8px 0 0;color:#5C5852;">Auditing wallet realized PnL &amp; live Solana Mainnet RPC balance…</p></div>';
 
   const res = await fetch(`/api/wallet/${encodeURIComponent(wallet)}`);
   const data = await res.json();
@@ -244,15 +266,15 @@ export async function renderWalletPaystubView({
       ? `${(Number(winRateRaw) <= 1 && Number(winRateRaw) > 0 ? Number(winRateRaw) * 100 : Number(winRateRaw)).toFixed(0)}% win`
       : null;
 
-  const solBal = data?.solBalance != null ? `${Number(data.solBalance).toFixed(4)} SOL` : '—';
+  const solBal = data?.solBalance != null ? formatSolCompact(data.solBalance) : '—';
   const txCount = data?.recentTxCount != null ? `${Number(data.recentTxCount)}+ recent txs` : 'Mainnet RPC';
   const tier = String(data?.dataTier || 'PUBLIC_FALLBACK').toUpperCase();
   const tierLabel =
     tier === 'ANALYST'
-      ? 'LIVE COINGECKO ANALYST + SOLANA RPC'
+      ? 'Live CoinGecko Analyst + Solana RPC'
       : tier === 'SNAPSHOT_VERIFIED'
-        ? 'VERIFIED SNAPSHOT + LIVE RPC'
-        : 'LIVE SOLANA RPC PREVIEW';
+        ? 'Verified snapshot + live RPC'
+        : 'Live Solana RPC preview';
   const tierClass =
     tier === 'ANALYST' ? 'tier-analyst' : tier === 'SNAPSHOT_VERIFIED' ? 'tier-snapshot' : 'tier-fallback';
 
@@ -265,27 +287,29 @@ export async function renderWalletPaystubView({
             const unCls = p.unrealizedUsd >= 0 ? 'pnl-pos' : 'pnl-neg';
             const hasMint = Boolean(p.mint);
             return `<tr>
-              <td>
+              <td data-col="token">
                 <strong>$${esc(p.symbol)}</strong>
-                ${p.name ? `<span style="color:#5C5852;font-size:0.76rem;margin-left:4px;">${esc(p.name)}</span>` : ''}
-                ${p.mint ? `<div class="mono" style="font-size:0.68rem;color:#5C5852;">${esc(shortAddr(p.mint))}</div>` : ''}
+                ${p.name ? `<span style="color:#5C5852;font-size:0.8125rem;margin-left:4px;">${esc(p.name)}</span>` : ''}
+                ${p.mint ? `<div class="mono" style="font-size:0.75rem;color:#5C5852;">${esc(shortAddr(p.mint))}</div>` : ''}
               </td>
-              <td class="num mono">${p.avgBuyUsd > 0 ? esc(formatPriceCompact(p.avgBuyUsd)) : '—'}</td>
-              <td class="num mono">${p.avgSellUsd > 0 ? esc(formatPriceCompact(p.avgSellUsd)) : '—'}</td>
-              <td class="num mono ${realCls}">${esc(fmtUsd(p.realizedUsd))}</td>
-              <td class="num mono ${unCls}">${esc(fmtUsd(p.unrealizedUsd))}</td>
-              <td class="num">
+              <td class="num mono" data-col="buy" data-label="Avg buy">${p.avgBuyUsd > 0 ? esc(formatPriceCompact(p.avgBuyUsd)) : '—'}</td>
+              <td class="num mono" data-col="sell" data-label="Avg sell">${p.avgSellUsd > 0 ? esc(formatPriceCompact(p.avgSellUsd)) : '—'}</td>
+              <td class="num mono ${realCls}" data-col="realized" data-label="Realized PnL">${esc(fmtUsd(p.realizedUsd))}</td>
+              <td class="num mono ${unCls}" data-col="unrealized" data-label="Unrealized PnL">${esc(fmtUsd(p.unrealizedUsd))}</td>
+              <td class="num" data-col="actions">
                 ${
                   hasMint
-                    ? `<button type="button" class="btn-pedigree" data-inspect-mint="${esc(p.mint)}">Inspect Dossier →</button>
-                       <button type="button" class="btn-pedigree" data-plot-mint="${esc(p.mint)}" style="margin-left:4px;">Plot Entry</button>`
+                    ? `<div class="wallet-actions-cell">
+                         <button type="button" class="btn-pedigree" data-inspect-mint="${esc(p.mint)}">Inspect Dossier →</button>
+                         <button type="button" class="btn-pedigree" data-plot-mint="${esc(p.mint)}">Plot Entry</button>
+                       </div>`
                     : '—'
                 }
               </td>
             </tr>`;
           })
           .join('')
-      : `<tr><td colspan="6" style="padding:18px 10px;color:#5C5852;">
+      : `<tr><td colspan="6" data-col="empty" style="padding:18px 10px;color:#5C5852;">
           ${esc(data?.tierNote || 'No cross-token realized PnL ledger returned for this wallet in the current data tier. Live Solana Mainnet RPC balance and recent activity are shown above.')}
         </td></tr>`;
 
@@ -305,7 +329,7 @@ export async function renderWalletPaystubView({
         <div class="token-identity">
           <span class="exhibit-kicker">Personal wallet paystub</span>
           <span class="eyebrow-sep" aria-hidden="true"></span>
-          <span class="mono" style="font-size:0.86rem;font-weight:600;">${esc(wallet)}</span>
+          <span class="mono wallet-address-full">${esc(wallet)}</span>
         </div>
       </div>
 
@@ -321,9 +345,9 @@ export async function renderWalletPaystubView({
 
         <aside class="verdict-stamp-wrap">
           <div class="verdict-stamp tone-${esc(persona.tone || 'slate')} stamp-drop">
-            <div class="verdict-stamp-kicker">WALLET PERSONA</div>
+            <div class="verdict-stamp-kicker">Wallet persona</div>
             <div class="verdict-stamp-label">${esc(persona.label)}</div>
-            <div class="verdict-stamp-score mono">NET <strong>${esc(fmtUsd(totalPnl))}</strong></div>
+            <div class="verdict-stamp-score mono">Net <strong>${esc(fmtUsd(totalPnl))}</strong></div>
           </div>
           <p class="verdict-footnote">WhoGotPaid forensic persona · not an official CoinGecko field</p>
         </aside>
@@ -332,22 +356,22 @@ export async function renderWalletPaystubView({
 
     <section class="kpi-strip">
       <div class="kpi-cell">
-        <div class="kpi-head"><span class="kpi-label">LIFETIME REALIZED PNL</span></div>
+        <div class="kpi-head"><span class="kpi-label">Lifetime realized PnL</span></div>
         <div class="kpi-value mono ${realized >= 0 ? 'tone-forest' : 'tone-crimson'}">${esc(fmtUsd(realized))}</div>
         <div class="kpi-caption">Closed USD profit or loss cashed out</div>
       </div>
       <div class="kpi-cell">
-        <div class="kpi-head"><span class="kpi-label">UNREALIZED PNL</span></div>
+        <div class="kpi-head"><span class="kpi-label">Unrealized PnL</span></div>
         <div class="kpi-value mono ${unrealized >= 0 ? 'tone-amber' : 'tone-crimson'}">${esc(fmtUsd(unrealized))}</div>
         <div class="kpi-caption">Open mark-to-market exposure</div>
       </div>
       <div class="kpi-cell">
-        <div class="kpi-head"><span class="kpi-label">TOKENS AUDITED</span></div>
-        <div class="kpi-value mono">${esc(tokensTraded)}${winRateStr ? ` <span style="font-size:0.86rem;color:#5C5852;">(${esc(winRateStr)})</span>` : ''}</div>
+        <div class="kpi-head"><span class="kpi-label">Tokens audited</span></div>
+        <div class="kpi-value mono">${esc(tokensTraded)}${winRateStr ? ` <span style="font-size:0.875rem;color:#5C5852;">(${esc(winRateStr)})</span>` : ''}</div>
         <div class="kpi-caption">Cross-token Solana trading footprint</div>
       </div>
       <div class="kpi-cell">
-        <div class="kpi-head"><span class="kpi-label">LIVE SOLANA RPC BALANCE</span></div>
+        <div class="kpi-head"><span class="kpi-label">Live Solana RPC balance</span></div>
         <div class="kpi-value mono">${esc(solBal)}</div>
         <div class="kpi-caption">${esc(txCount)}${slot ? ` · Slot #${esc(slot)}` : ''}</div>
       </div>
@@ -356,21 +380,21 @@ export async function renderWalletPaystubView({
     <article class="exhibit-plate">
       <div class="exhibit-header compact">
         <div>
-          <div class="exhibit-kicker">TOKEN-BY-TOKEN PAYSTUB BREAKDOWN</div>
-          <h2 class="exhibit-title">Inspect Any Token Dossier or Pin Your Entry on the Extraction Canyon</h2>
+          <h2 class="exhibit-title">Token-by-Token Paystub Breakdown</h2>
+          <p class="exhibit-sublabel">Inspect any token dossier or pin your entry on the Extraction Canyon</p>
         </div>
-        <span class="mono" style="font-size:0.74rem;color:#5C5852;">${esc(fmtUsdPlain(summary.boughtUsd || data?.boughtUsd))} bought · ${esc(fmtUsdPlain(summary.soldUsd || data?.soldUsd))} sold</span>
+        <span class="mono" style="font-size:0.75rem;color:#5C5852;">${esc(fmtUsdPlain(summary.boughtUsd || data?.boughtUsd))} bought · ${esc(fmtUsdPlain(summary.soldUsd || data?.soldUsd))} sold</span>
       </div>
-      <div style="overflow-x:auto;">
+      <div class="wallet-table-wrap">
         <table class="wallet-table">
           <thead>
             <tr>
               <th>Token</th>
-              <th class="num">Avg Buy</th>
-              <th class="num">Avg Sell</th>
+              <th class="num">Avg buy</th>
+              <th class="num">Avg sell</th>
               <th class="num">Realized PnL</th>
               <th class="num">Unrealized PnL</th>
-              <th class="num">Forensic Action</th>
+              <th class="num">Forensic action</th>
             </tr>
           </thead>
           <tbody>
