@@ -1,0 +1,729 @@
+{
+  "project": {
+    "title": "WhoGotPaid",
+    "short_title": "WhoGotPaid",
+    "badge": "",
+    "subtitle": "Solana Harvest & Cost-Basis Broadsheet",
+    "tagline": "Audit Any Solana Token in 5 Seconds",
+    "url": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev",
+    "cta": "Data provided by CoinGecko · MIT Open Source · Live on Cloudflare Edge",
+    "accent_color": "#A61C24",
+    "bg_color": "#FBF8F3",
+    "live_capture_defaults": {
+      "viewport_width": 1440,
+      "viewport_height": 775,
+      "device_scale_factor": 1.5,
+      "pad_top": 46,
+      "pad_color": "0xFBF8F3"
+    }
+  },
+  "audio": {
+    "voice": "en-US-AndrewMultilingualNeural",
+    "rate": "+11%",
+    "pitch": "+0Hz",
+    "bgm_style": "ambient_tech",
+    "bgm_volume_db": -20.0,
+    "duck_threshold": 0.018,
+    "duck_ratio": 6.5,
+    "target_lufs": -14.0
+  },
+  "subtitles": {
+    "max_chars_per_line": 42,
+    "font_size": 36,
+    "margin_v": 26
+  },
+  "chapters": [
+    "$TRUMP Broadsheet",
+    "Fact-Check Proof",
+    "Live Regimes",
+    "Wallet & Proof"
+  ],
+  "scenes": [
+    {
+      "type": "title_card",
+      "chapter": "$TRUMP Broadsheet",
+      "show_chapter_bar": false,
+      "badge": "",
+      "title": "WhoGotPaid",
+      "subtitle": "Solana Harvest & Cost-Basis Broadsheet",
+      "highlights": [
+        "CoinGecko Analyst + Solana RPC",
+        "6 Live Verdict Regimes",
+        "0-SOL Verification"
+      ],
+      "accent_color": "#A61C24",
+      "bg_color": "#FBF8F3",
+      "narration": "Price charts show the token. WhoGotPaid shows who already cashed out.",
+      "narration_lead": 0.18,
+      "narration_tail": 0.3,
+      "min_duration": 4.2,
+      "transition": "fade",
+      "transition_duration": 0.3,
+      "sfx": [
+        {
+          "name": "whoosh",
+          "at": 4.2,
+          "volume_db": -16.5
+        }
+      ]
+    },
+    {
+      "type": "live_capture",
+      "chapter": "$TRUMP Broadsheet",
+      "show_chapter_bar": true,
+      "accent_color": "#A61C24",
+      "bg_color": "#FBF8F3",
+      "zooms": [],
+      "url": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/",
+      "actions": [
+        {
+          "action": "goto",
+          "url": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/",
+          "wait_until": 1.6
+        },
+        {
+          "action": "wait_for_selector",
+          "selector": "#verdictLabel",
+          "timeout": 10.0
+        },
+        {
+          "action": "eval",
+          "js": "new Promise(r => { const chk = () => { const h = document.getElementById('verdictHds'); const svg = document.querySelector('#canyonChartContainer svg'); if (h && h.textContent && h.textContent.trim() !== '--' && svg) r(true); else setTimeout(chk, 120); }; chk(); setTimeout(() => r(false), 10000); })",
+          "await_promise": true
+        },
+        {
+          "action": "wait",
+          "seconds": 0.7
+        },
+        {
+          "action": "start_recording"
+        },
+        {
+          "action": "wait",
+          "seconds": 3.8
+        },
+        {
+          "action": "callout_box",
+          "selector": "#verdictStamp",
+          "label": "",
+          "color": "#A61C24",
+          "padding": 4,
+          "hold_seconds": 5.6
+        },
+        {
+          "action": "callout_box",
+          "selector": ".kpi-strip",
+          "label": "",
+          "color": "#B86B14",
+          "padding": 4,
+          "hold_seconds": 8.0
+        },
+        {
+          "action": "callout_box",
+          "rect": [
+            236,
+            522,
+            938,
+            48
+          ],
+          "label": "",
+          "color": "#A61C24",
+          "padding": 4,
+          "hold_seconds": 4.6
+        },
+        {
+          "action": "callout_box",
+          "clear": true
+        },
+        {
+          "action": "scroll",
+          "selector": ".mirror-grid",
+          "offset_top": 64,
+          "duration": 0.55
+        },
+        {
+          "action": "wait",
+          "seconds": 0.35
+        },
+        {
+          "action": "callout_box",
+          "selector": ".winner-row:first-child",
+          "label": "",
+          "color": "#A61C24",
+          "padding": 4,
+          "hold_seconds": 3.6
+        },
+        {
+          "action": "callout_box",
+          "clear": true
+        }
+      ],
+      "narration": "Price charts hide whale exits. On TRUMP, WhoGotPaid stamps Crowd Harvested at 84 out of 100 from live CoinGecko Analyst and Solana RPC. Top winners cashed out 90.2 percent for 416 million dollars total. All 14 audited DEX whales sit on house money, and an off-scale strip pins their 31.84 dollar exit ceiling. Below, Exhibit B ranks every realizing wallet.",
+      "narration_lead": 0.22,
+      "narration_tail": 0.32,
+      "min_duration": 22.0,
+      "max_duration": 30.0,
+      "transition": "fade",
+      "transition_duration": 0.3,
+      "sfx": [
+        {
+          "name": "alert",
+          "at": 4.1,
+          "volume_db": -17.0
+        },
+        {
+          "name": "whoosh",
+          "at": 22.3,
+          "volume_db": -17.0
+        }
+      ]
+    },
+    {
+      "type": "live_capture",
+      "chapter": "Fact-Check Proof",
+      "show_chapter_bar": true,
+      "accent_color": "#A61C24",
+      "bg_color": "#FBF8F3",
+      "zooms": [],
+      "url": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/?mint=9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump",
+      "actions": [
+        {
+          "action": "goto",
+          "url": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/?mint=9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump",
+          "wait_until": 1.6
+        },
+        {
+          "action": "eval",
+          "js": "new Promise(r => { const chk = () => { const t = document.getElementById('heroTicker')?.textContent || ''; const cor = parseFloat(document.getElementById('kpiCor')?.textContent || '0'); const svg = Boolean(document.querySelector('#canyonChartContainer svg')); if (t.toUpperCase().includes('FART') && cor > 50 && svg) r(true); else setTimeout(chk, 120); }; chk(); setTimeout(() => r(false), 12000); })",
+          "await_promise": true
+        },
+        {
+          "action": "wait",
+          "seconds": 0.7
+        },
+        {
+          "action": "start_recording"
+        },
+        {
+          "action": "wait",
+          "seconds": 1.0
+        },
+        {
+          "action": "callout_box",
+          "selector": "#verdictStamp",
+          "label": "",
+          "color": "#B86B14",
+          "padding": 4,
+          "hold_seconds": 3.0
+        },
+        {
+          "action": "callout_box",
+          "selector": ".kpi-strip",
+          "label": "",
+          "color": "#A61C24",
+          "padding": 4,
+          "hold_seconds": 5.0
+        },
+        {
+          "action": "callout_box",
+          "clear": true
+        },
+        {
+          "action": "click",
+          "selector": ".kpi-strip [data-cite-index='1']",
+          "move_duration": 0.25,
+          "ripple_color": "#1D4ED8",
+          "wait_after": 0.45
+        },
+        {
+          "action": "callout_box",
+          "selector": "#citation-row-1",
+          "label": "",
+          "color": "#1D4ED8",
+          "padding": 4,
+          "hold_seconds": 3.8
+        },
+        {
+          "action": "callout_box",
+          "clear": true
+        },
+        {
+          "action": "eval",
+          "js": "(() => { const b = document.getElementById('drawerBody'); const s = document.getElementById('hygieneTableWrap')?.closest('.drawer-section'); if (b && s) b.scrollTop = Math.max(0, s.offsetTop - 16); })()"
+        },
+        {
+          "action": "wait",
+          "seconds": 5.5
+        }
+      ],
+      "narration": "On Fartcoin, the verdict shifts to House-Money Overhang. Winners realized 81.6 percent for 60 million dollars total, leaving 75 percent of whale supply risk free. Click citation one to open the Fact-Check Drawer with exact formulas, live endpoints, Solana slot, and 34 stripped bots.",
+      "narration_lead": 0.22,
+      "narration_tail": 0.32,
+      "min_duration": 17.5,
+      "max_duration": 24.0,
+      "transition": "fade",
+      "transition_duration": 0.3,
+      "sfx": [
+        {
+          "name": "click",
+          "at": 11.1,
+          "volume_db": -15.0
+        },
+        {
+          "name": "chime",
+          "at": 11.8,
+          "volume_db": -16.5
+        }
+      ]
+    },
+    {
+      "type": "live_capture",
+      "chapter": "Live Regimes",
+      "show_chapter_bar": true,
+      "accent_color": "#A61C24",
+      "bg_color": "#FBF8F3",
+      "zooms": [],
+      "url": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/?mint=2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM",
+      "actions": [
+        {
+          "action": "goto",
+          "url": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/?mint=2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM",
+          "wait_until": 1.6
+        },
+        {
+          "action": "eval",
+          "js": "new Promise(r => { const chk = () => { const el = document.getElementById('heroTicker'); const svg = document.querySelector('#canyonChartContainer svg'); if (el && el.textContent.toUpperCase().includes('CLAUDIA') && svg) r(true); else setTimeout(chk, 120); }; chk(); setTimeout(() => r(false), 10000); })",
+          "await_promise": true
+        },
+        {
+          "action": "wait",
+          "seconds": 0.7
+        },
+        {
+          "action": "start_recording"
+        },
+        {
+          "action": "wait",
+          "seconds": 4.4
+        },
+        {
+          "action": "callout_box",
+          "selector": "#verdictStamp",
+          "label": "",
+          "color": "#A61C24",
+          "padding": 4,
+          "hold_seconds": 3.0
+        },
+        {
+          "action": "callout_box",
+          "clear": true
+        },
+        {
+          "action": "scroll",
+          "y": 165,
+          "duration": 0.55
+        },
+        {
+          "action": "wait",
+          "seconds": 4.2
+        }
+      ],
+      "narration": "Across Solana, six live verdict regimes update dynamically. On PumpSwap, Claudia flags Silent Distribution as top winners exit 95 percent into rising retail holders.",
+      "narration_lead": 0.2,
+      "narration_tail": 0.28,
+      "min_duration": 9.5,
+      "max_duration": 15.0,
+      "transition": "fade",
+      "transition_duration": 0.3,
+      "sfx": [
+        {
+          "name": "click",
+          "at": 4.6,
+          "volume_db": -16.0
+        }
+      ]
+    },
+    {
+      "type": "live_capture",
+      "chapter": "Live Regimes",
+      "show_chapter_bar": true,
+      "accent_color": "#A61C24",
+      "bg_color": "#FBF8F3",
+      "zooms": [],
+      "url": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/?mint=J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr",
+      "actions": [
+        {
+          "action": "goto",
+          "url": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/?mint=J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr",
+          "wait_until": 1.6
+        },
+        {
+          "action": "eval",
+          "js": "new Promise(r => { const chk = () => { const el = document.getElementById('heroTicker'); const svg = document.querySelector('#canyonChartContainer svg'); if (el && el.textContent.toUpperCase().includes('SPX') && svg) r(true); else setTimeout(chk, 120); }; chk(); setTimeout(() => r(false), 10000); })",
+          "await_promise": true
+        },
+        {
+          "action": "wait",
+          "seconds": 0.7
+        },
+        {
+          "action": "start_recording"
+        },
+        {
+          "action": "wait",
+          "seconds": 0.4
+        },
+        {
+          "action": "callout_box",
+          "selector": "#verdictStamp",
+          "label": "",
+          "color": "#B86B14",
+          "padding": 4,
+          "hold_seconds": 2.6
+        },
+        {
+          "action": "callout_box",
+          "selector": ".kpi-cell:nth-child(4)",
+          "label": "",
+          "color": "#B86B14",
+          "padding": 4,
+          "hold_seconds": 2.8
+        },
+        {
+          "action": "callout_box",
+          "clear": true
+        },
+        {
+          "action": "scroll",
+          "y": 120,
+          "duration": 0.5
+        },
+        {
+          "action": "wait",
+          "seconds": 2.5
+        }
+      ],
+      "narration": "SPX flags Underwater Standoff, with nearly 90 percent of audited DEX whale value trapped below their weighted entry wall.",
+      "narration_lead": 0.2,
+      "narration_tail": 0.28,
+      "min_duration": 8.5,
+      "max_duration": 12.0,
+      "transition": "fade",
+      "transition_duration": 0.3,
+      "sfx": [
+        {
+          "name": "click",
+          "at": 0.3,
+          "volume_db": -16.0
+        }
+      ]
+    },
+    {
+      "type": "live_capture",
+      "chapter": "Live Regimes",
+      "show_chapter_bar": true,
+      "accent_color": "#A61C24",
+      "bg_color": "#FBF8F3",
+      "zooms": [],
+      "url": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/?mint=2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo",
+      "actions": [
+        {
+          "action": "goto",
+          "url": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/?mint=2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo",
+          "wait_until": 1.6
+        },
+        {
+          "action": "eval",
+          "js": "new Promise(r => { const chk = () => { const el = document.getElementById('heroTicker'); const fp = document.getElementById('finePrintStrip'); if (el && el.textContent.toUpperCase().includes('PYUSD') && fp && fp.textContent.includes('Token-2022')) r(true); else setTimeout(chk, 120); }; chk(); setTimeout(() => r(false), 10000); })",
+          "await_promise": true
+        },
+        {
+          "action": "wait",
+          "seconds": 0.7
+        },
+        {
+          "action": "start_recording"
+        },
+        {
+          "action": "wait",
+          "seconds": 2.6
+        },
+        {
+          "action": "scroll",
+          "selector": ".fineprint-box",
+          "offset_top": 220,
+          "duration": 0.6
+        },
+        {
+          "action": "wait",
+          "seconds": 0.3
+        },
+        {
+          "action": "callout_box",
+          "selector": ".fineprint-box",
+          "label": "",
+          "color": "#1D4ED8",
+          "padding": 6,
+          "hold_seconds": 8.0
+        },
+        {
+          "action": "callout_box",
+          "clear": true
+        }
+      ],
+      "narration": "Paste PYUSD, and direct Solana RPC decodes all eight Token-2022 extensions, surfacing permanent delegate, transfer fees, and live authorities.",
+      "narration_lead": 0.2,
+      "narration_tail": 0.28,
+      "min_duration": 9.5,
+      "max_duration": 15.0,
+      "transition": "fade",
+      "transition_duration": 0.3,
+      "sfx": [
+        {
+          "name": "click",
+          "at": 0.3,
+          "volume_db": -16.0
+        }
+      ]
+    },
+    {
+      "type": "live_capture",
+      "chapter": "Wallet & Proof",
+      "show_chapter_bar": true,
+      "accent_color": "#A61C24",
+      "bg_color": "#FBF8F3",
+      "zooms": [],
+      "url": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/w/5CP6zv8a17mz91v6rMruVH6ziC5qAL8GFaJzwrX9Fvup",
+      "actions": [
+        {
+          "action": "goto",
+          "url": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/w/5CP6zv8a17mz91v6rMruVH6ziC5qAL8GFaJzwrX9Fvup",
+          "wait_until": 1.6
+        },
+        {
+          "action": "eval",
+          "js": "new Promise(r => { const chk = () => { const wv = document.getElementById('walletView'); const rows = wv ? wv.querySelectorAll('.wallet-table tbody tr').length : 0; if (wv && !wv.classList.contains('hidden') && rows >= 3 && wv.textContent.includes('SOL')) r(true); else setTimeout(chk, 120); }; chk(); setTimeout(() => r(false), 10000); })",
+          "await_promise": true
+        },
+        {
+          "action": "wait",
+          "seconds": 0.7
+        },
+        {
+          "action": "start_recording"
+        },
+        {
+          "action": "wait",
+          "seconds": 1.5
+        },
+        {
+          "action": "callout_box",
+          "selector": "#walletView .verdict-stamp",
+          "label": "",
+          "color": "#1B6E4B",
+          "padding": 4,
+          "hold_seconds": 3.2
+        },
+        {
+          "action": "callout_box",
+          "selector": "#walletView .kpi-strip",
+          "label": "",
+          "color": "#1B6E4B",
+          "padding": 4,
+          "hold_seconds": 6.4
+        },
+        {
+          "action": "callout_box",
+          "clear": true
+        },
+        {
+          "action": "scroll",
+          "y": 200,
+          "duration": 0.55
+        },
+        {
+          "action": "wait",
+          "seconds": 0.3
+        },
+        {
+          "action": "callout_box",
+          "selector": "#walletView .wallet-table tbody tr:nth-child(2)",
+          "label": "",
+          "color": "#1D4ED8",
+          "padding": 4,
+          "hold_seconds": 4.0
+        },
+        {
+          "action": "callout_box",
+          "clear": true
+        }
+      ],
+      "narration": "Open Wallet Mode on top winner 5CP6 for a lifetime paystub. Over 41.93 million dollars realized across 184 tokens, 792.7 SOL live on-chain, and clean six-decimal micro-prices.",
+      "narration_lead": 0.2,
+      "narration_tail": 0.32,
+      "min_duration": 13.0,
+      "max_duration": 19.0,
+      "transition": "fade",
+      "transition_duration": 0.3,
+      "sfx": [
+        {
+          "name": "chime",
+          "at": 1.5,
+          "volume_db": -16.5
+        }
+      ]
+    },
+    {
+      "type": "live_capture",
+      "chapter": "Wallet & Proof",
+      "show_chapter_bar": true,
+      "accent_color": "#A61C24",
+      "bg_color": "#FBF8F3",
+      "zooms": [],
+      "url": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/",
+      "actions": [
+        {
+          "action": "goto",
+          "url": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/",
+          "wait_until": 1.6
+        },
+        {
+          "action": "eval",
+          "js": "new Promise(r => { const chk = () => { const h = document.getElementById('verdictHds')?.textContent?.trim() || ''; const cor = parseFloat(document.getElementById('kpiCor')?.textContent || '0'); const svg = Boolean(document.querySelector('#canyonChartContainer svg')); if (h && h !== '--' && cor > 50 && svg) r(true); else setTimeout(chk, 120); }; chk(); setTimeout(() => r(false), 12000); })",
+          "await_promise": true
+        },
+        {
+          "action": "eval",
+          "js": "(() => { const el = document.querySelector('.action-bar'); if (el) window.scrollTo(0, Math.max(0, window.scrollY + el.getBoundingClientRect().top - 280)); })()"
+        },
+        {
+          "action": "wait",
+          "seconds": 0.7
+        },
+        {
+          "action": "start_recording"
+        },
+        {
+          "action": "callout_box",
+          "selector": "#btnTogglePlotWallet",
+          "label": "",
+          "color": "#1D4ED8",
+          "padding": 4,
+          "hold_seconds": 1.5
+        },
+        {
+          "action": "callout_box",
+          "clear": true
+        },
+        {
+          "action": "click",
+          "selector": "#btnExportPng",
+          "move_duration": 0.16,
+          "ripple_color": "#A61C24",
+          "wait_after": 0.35
+        },
+        {
+          "action": "wait_for_selector",
+          "selector": ".evidence-preview-img",
+          "timeout": 5.0
+        },
+        {
+          "action": "callout_box",
+          "selector": ".evidence-preview-img",
+          "label": "",
+          "color": "#A61C24",
+          "padding": 4,
+          "hold_seconds": 4.2
+        },
+        {
+          "action": "callout_box",
+          "clear": true
+        },
+        {
+          "action": "eval",
+          "js": "document.getElementById('btnCloseModal')?.click()"
+        },
+        {
+          "action": "wait",
+          "seconds": 0.15
+        },
+        {
+          "action": "click",
+          "selector": "#btnStampBlink",
+          "move_duration": 0.16,
+          "ripple_color": "#1D4ED8",
+          "wait_after": 0.25
+        },
+        {
+          "action": "eval",
+          "js": "(() => { const el = document.getElementById('counterClaimInput'); if (el) { el.value = 'Treasury vesting vault locked on-chain until 2027'; el.dispatchEvent(new Event('input', {bubbles:true})); } })()"
+        },
+        {
+          "action": "callout_box",
+          "selector": "#modalPanel",
+          "label": "SOLANA ACTIONS v2.1.3 · 0-SOL SPL MEMO",
+          "color": "#1D4ED8",
+          "padding": 6,
+          "badge_pos": "top",
+          "hold_seconds": 6.0
+        },
+        {
+          "action": "callout_box",
+          "clear": true
+        }
+      ],
+      "narration": "From the action bar, plot your own wallet, export a crisp 1200 by 630 Retina Evidence Card with CoinGecko attribution, or launch a zero-SOL Solana Blink to stamp an SPL Memo receipt on-chain.",
+      "narration_lead": 0.2,
+      "narration_tail": 0.32,
+      "min_duration": 13.5,
+      "max_duration": 18.0,
+      "transition": "fade",
+      "transition_duration": 0.3,
+      "sfx": [
+        {
+          "name": "click",
+          "at": 2.4,
+          "volume_db": -15.0
+        },
+        {
+          "name": "chime",
+          "at": 3.1,
+          "volume_db": -16.5
+        },
+        {
+          "name": "click",
+          "at": 8.9,
+          "volume_db": -15.0
+        }
+      ]
+    },
+    {
+      "type": "closing_card",
+      "chapter": "Wallet & Proof",
+      "show_chapter_bar": false,
+      "accent_color": "#A61C24",
+      "bg_color": "#FBF8F3",
+      "title": "WHOGOTPAID · SOLANA HARVEST & COST-BASIS BROADSHEET",
+      "headline": "Audit Any Solana Token in 5 Seconds",
+      "highlights": [
+        "CoinGecko Analyst + Solana RPC",
+        "6 Live Verdict Regimes",
+        "0-SOL Verification"
+      ],
+      "url": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev",
+      "cta": "Data provided by CoinGecko · MIT Open Source · Live on Cloudflare Edge",
+      "narration": "Data provided by CoinGecko. Audit any Solana token or wallet in five seconds at WhoGotPaid.",
+      "narration_lead": 0.22,
+      "narration_tail": 0.65,
+      "min_duration": 6.2,
+      "transition": "none",
+      "sfx": [
+        {
+          "name": "chime",
+          "at": 0.35,
+          "volume_db": -15.0
+        }
+      ]
+    }
+  ]
+}
