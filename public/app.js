@@ -37,6 +37,7 @@ const state = {
   pedigreeCache: new Map(),
   lastPublishedUrl: null,
   toastTimer: null,
+  navSeq: 0,
 };
 
 // ============================================================================
@@ -179,6 +180,7 @@ function updateUrlState({ mint = null, wallet = null } = {}) {
 // ============================================================================
 
 async function loadDossier(mintOrSymbol, { walletToPlot = null } = {}) {
+  const reqSeq = ++state.navSeq;
   showDossierView();
   state.walletOverlay = null;
   state.lastPublishedUrl = null;
@@ -194,6 +196,7 @@ async function loadDossier(mintOrSymbol, { walletToPlot = null } = {}) {
   try {
     const res = await fetch(`/api/dossier/${encodeURIComponent(mintOrSymbol)}`);
     const data = await res.json();
+    if (reqSeq !== state.navSeq) return;
     if (!res.ok) {
       throw new Error(data?.error || `Audit failed (${res.status})`);
     }
@@ -1285,6 +1288,7 @@ async function openWalletPaystub(walletAddr) {
     showToast('Invalid Solana wallet address.');
     return;
   }
+  const reqSeq = ++state.navSeq;
   showWalletView();
   updateUrlState({ wallet: clean });
   setStatusBanner('');
@@ -1308,7 +1312,9 @@ async function openWalletPaystub(walletAddr) {
       },
       onUpdateSlot: updateSlotPill,
     });
+    if (reqSeq !== state.navSeq) return;
   } catch (err) {
+    if (reqSeq !== state.navSeq) return;
     setStatusBanner(err?.message || 'Unable to load wallet paystub.', 'error');
   }
 }
@@ -1341,13 +1347,16 @@ async function handleOmniboxSubmit(rawInput) {
   }
 
   // Probe as Token Mint first; if RPC confirms it is not a token mint (e.g. System EOA wallet), auto-route to Wallet Paystub!
+  const reqSeq = ++state.navSeq;
   setStatusBanner('Detecting Solana Mint vs. Personal Wallet…', 'loading');
   try {
     const res = await fetch(`/api/dossier/${encodeURIComponent(clean)}`);
     const data = await res.json();
+    if (reqSeq !== state.navSeq) return;
     const dossier = data?.dossier || data;
     const isLikelyWallet =
       !res.ok ||
+      dossier?.solanaAudit?.owner === '11111111111111111111111111111111' ||
       (dossier?.solanaAudit?.program === 'unknown' &&
         Number(dossier?.token?.priceUsd || 0) <= 0 &&
         (!Array.isArray(dossier?.paystub?.topWinners) || dossier.paystub.topWinners.length === 0));
@@ -1364,6 +1373,7 @@ async function handleOmniboxSubmit(rawInput) {
     updateUrlState({ mint: state.currentMint });
     renderDossier(dossier);
   } catch {
+    if (reqSeq !== state.navSeq) return;
     return openWalletPaystub(clean);
   }
 }

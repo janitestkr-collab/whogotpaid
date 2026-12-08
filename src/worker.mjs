@@ -55,6 +55,14 @@ export async function routeRequest(request, env = {}, ctx = null) {
     pathname === API_ROUTES.ACTIONS_JSON || pathname.startsWith(API_ROUTES.ACTION_STAMP_PREFIX);
 
   try {
+    // 0. Prevent 404 console/network noise on direct browser /favicon.ico probes
+    if (pathname === '/favicon.ico' && (method === 'GET' || method === 'HEAD')) {
+      return new Response(null, {
+        status: 204,
+        headers: { 'Cache-Control': 'public, max-age=86400' },
+      });
+    }
+
     // 1. Solana Actions v2.1.3 Blink routes
     if (pathname === API_ROUTES.ACTIONS_JSON) {
       return handleActionsJson(request, env);

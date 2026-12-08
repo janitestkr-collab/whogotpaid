@@ -247,11 +247,16 @@ export async function auditMintOnChain({ mint, env, subrequestCounter }) {
   }
 
   const owner = value.owner || null;
-  const parsedProgram = typeof value?.data === 'object' ? value?.data?.program : null;
+  const isParsedObj = Boolean(value?.data && typeof value.data === 'object' && !Array.isArray(value.data));
+  const parsedProgram = isParsedObj ? value.data.program || null : null;
+  const parsedType = isParsedObj ? value.data.parsed?.type || null : null;
   const isToken2022 =
     owner === SOLANA_CONSTANTS.TOKEN_2022_PROGRAM_ID || parsedProgram === 'spl-token-2022';
-  const program = isToken2022 ? 'spl-token-2022' : parsedProgram || 'spl-token';
-  const info = value?.data?.parsed?.info || {};
+  const isSplToken =
+    owner === SOLANA_CONSTANTS.TOKEN_PROGRAM_ID || parsedProgram === 'spl-token';
+  const isTokenMint = (isToken2022 || isSplToken) && (!parsedType || parsedType === 'mint');
+  const program = isToken2022 ? 'spl-token-2022' : isSplToken ? 'spl-token' : 'unknown';
+  const info = isParsedObj ? value.data.parsed?.info || {} : {};
 
   const decimals = Number.isInteger(info.decimals) ? info.decimals : null;
   const supplyRaw = info.supply != null ? String(info.supply) : null;
@@ -289,7 +294,7 @@ export async function auditMintOnChain({ mint, env, subrequestCounter }) {
     }
   }
 
-  if (finePrintBadges.length === 0) {
+  if (isTokenMint && finePrintBadges.length === 0) {
     finePrintBadges.push({
       code: 'CLEAN_IMMUTABLE',
       label: 'CLEAN IMMUTABLE',
