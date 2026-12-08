@@ -1,0 +1,27 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "name": "whogotpaid",
+  "account_id": "<YOUR_CLOUDFLARE_ACCOUNT_ID>",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "kv_namespaces": [
+    {
+      "binding": "WHOGOTPAID_KV",
+      "id": "<YOUR_KV_NAMESPACE_ID>"
+    }
+  ],
+  "vars": {
+    "COINGECKO_TIER": "auto",
+    "PUBLIC_BASE_URL": "https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev",
+    "SOLANA_MAINNET_RPC": "https://api.zan.top/solana-mainnet",
+    "SOLANA_MAINNET_FALLBACK_RPC": "https://solana-rpc.publicnode.com"
+  }
+}

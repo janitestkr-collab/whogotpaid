@@ -1,0 +1,1481 @@
+/**
+ * WhoGotPaid — Forensic Financial Broadsheet Frontend Controller (Zero Dependencies, Pure ESM)
+ */
+
+import {
+  renderExtractionCanyon,
+  formatPriceCompact,
+  formatCountCompact,
+} from './canyon-chart.js';
+import {
+  renderEvidenceCardPng,
+  copyPngToClipboard,
+  downloadPngBlob,
+} from './evidence-canvas.js';
+import {
+  fetchPlotMyWallet,
+  renderWalletPaystubView,
+} from './wallet-mode.js';
+
+const PUBLIC_BASE_URL = 'https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev';
+const BASE58_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+const FLAGSHIPS = [
+  { symbol: 'TRUMP', name: 'OFFICIAL TRUMP', mint: '6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN' },
+  { symbol: 'FARTCOIN', name: 'Fartcoin', mint: '9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump' },
+  { symbol: 'CLAUDIA', name: 'Claudia', mint: '2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM' },
+  { symbol: 'SPX', name: 'SPX6900 (Wormhole)', mint: 'J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr' },
+  { symbol: 'WIF', name: 'dogwifhat', mint: 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm' },
+  { symbol: 'JUP', name: 'Jupiter', mint: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN' },
+];
+
+const state = {
+  currentMint: FLAGSHIPS[0].mint,
+  currentDossier: null,
+  walletOverlay: null,
+  activeView: 'dossier', // 'dossier' | 'wallet'
+  pedigreeCache: new Map(),
+  lastPublishedUrl: null,
+  toastTimer: null,
+};
+
+// ============================================================================
+// Utilities
+// ============================================================================
+
+function $(id) {
+  return document.getElementById(id);
+}
+
+function esc(v) {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function shortAddr(addr) {
+  const s = String(addr || '');
+  return s.length > 11 ? `${s.slice(0, 4)}...${s.slice(-4)}` : s;
+}
+
+function toPct(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return null;
+  return Math.abs(n) <= 1.0001 ? n * 100 : n;
+}
+
+function formatUsdCompact(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '—';
+  const sign = n < 0 ? '-' : '';
+  const abs = Math.abs(n);
+  if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(1)}K`;
+  return `${sign}$${abs.toFixed(2)}`;
+}
+
+function getMeta(name) {
+  return document.querySelector(`meta[name="${name}"]`)?.getAttribute('content')?.trim() || '';
+}
+
+function showToast(msg, duration = 3200) {
+  const el = $('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  if (state.toastTimer) clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => {
+    el.classList.add('hidden');
+  }, duration);
+}
+
+function setStatusBanner(text, type = 'loading') {
+  const banner = $('statusBanner');
+  if (!banner) return;
+  if (!text) {
+    banner.classList.add('hidden');
+    banner.textContent = '';
+    return;
+  }
+  banner.className = `status-banner ${type === 'error' ? 'is-error' : 'is-loading'}`;
+  banner.textContent = text;
+  banner.classList.remove('hidden');
+}
+
+function updateSlotPill(slot) {
+  const el = $('slotValue');
+  if (!el) return;
+  if (slot && Number.isFinite(Number(slot))) {
+    el.textContent = `SOLANA SLOT #${Number(slot).toLocaleString('en-US')}`;
+  }
+}
+
+async function copyText(text, label = 'Copied to clipboard') {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(label);
+    return true;
+  } catch {
+    showToast('Copy failed — please select and copy manually.');
+    return false;
+  }
+}
+
+// ============================================================================
+// Flagship Rail & View Switching
+// ============================================================================
+
+function renderFlagshipRail() {
+  const rail = $('flagshipRail');
+  if (!rail) return;
+  rail.innerHTML = FLAGSHIPS.map((f) => {
+    const active = state.activeView === 'dossier' && state.currentMint === f.mint ? 'active' : '';
+    return `<button type="button" class="flagship-pill ${active}" data-mint="${esc(f.mint)}" title="${esc(f.name)}">$${esc(f.symbol)}</button>`;
+  }).join('');
+
+  rail.querySelectorAll('.flagship-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mint = btn.getAttribute('data-mint');
+      if (mint) {
+        updateUrlState({ mint });
+        loadDossier(mint);
+      }
+    });
+  });
+}
+
+function showDossierView() {
+  state.activeView = 'dossier';
+  $('dossierView')?.classList.remove('hidden');
+  $('walletView')?.classList.add('hidden');
+  renderFlagshipRail();
+}
+
+function showWalletView() {
+  state.activeView = 'wallet';
+  $('dossierView')?.classList.add('hidden');
+  $('walletView')?.classList.remove('hidden');
+  renderFlagshipRail();
+}
+
+function updateUrlState({ mint = null, wallet = null } = {}) {
+  try {
+    if (wallet) {
+      window.history.pushState({ wallet }, '', `/w/${encodeURIComponent(wallet)}`);
+    } else if (mint) {
+      window.history.pushState({ mint }, '', `/?mint=${encodeURIComponent(mint)}`);
+    }
+  } catch {
+    // Ignore history API restrictions in sandboxed iframes
+  }
+}
+
+// ============================================================================
+// Core Dossier Loader & Renderer
+// ============================================================================
+
+async function loadDossier(mintOrSymbol, { walletToPlot = null } = {}) {
+  showDossierView();
+  state.walletOverlay = null;
+  state.lastPublishedUrl = null;
+  $('plotWalletResult')?.classList.add('hidden');
+  const submitBtn = $('omniboxSubmit');
+  if (!state.currentDossier) {
+    setStatusBanner('Auditing live CoinGecko on-chain PnL & Solana Mainnet RPC…', 'loading');
+  } else if (submitBtn) {
+    submitBtn.textContent = 'Auditing…';
+    submitBtn.disabled = true;
+  }
+
+  try {
+    const res = await fetch(`/api/dossier/${encodeURIComponent(mintOrSymbol)}`);
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || `Audit failed (${res.status})`);
+    }
+    const dossier = data?.dossier || data;
+    state.currentDossier = dossier;
+    state.currentMint = dossier.mint || mintOrSymbol;
+
+    setStatusBanner('');
+    if (submitBtn) {
+      submitBtn.textContent = 'Audit';
+      submitBtn.disabled = false;
+    }
+    renderFlagshipRail();
+    renderDossier(dossier);
+
+    if (walletToPlot) {
+      $('plotWalletTray')?.classList.remove('hidden');
+      const input = $('plotWalletInput');
+      if (input) input.value = walletToPlot;
+      await runPlotMyWallet(walletToPlot);
+    }
+    return dossier;
+  } catch (err) {
+    if (submitBtn) {
+      submitBtn.textContent = 'Audit';
+      submitBtn.disabled = false;
+    }
+    setStatusBanner(err?.message || 'Unable to load forensic dossier.', 'error');
+    return null;
+  }
+}
+
+function renderDossier(dossier) {
+  const token = dossier?.token || {};
+  const metrics = dossier?.metrics || {};
+  const verdict = dossier?.verdict || {};
+  const solana = dossier?.solanaAudit || {};
+
+  // Update masthead live slot
+  updateSlotPill(solana.slot);
+
+  // 1. Hero Eyebrow
+  const sym = String(token.symbol || shortAddr(dossier.mint)).replace(/^\$/, '');
+  $('heroTicker').textContent = `$${sym}`;
+  $('heroName').textContent = token.name || sym;
+  $('heroPrice').textContent = formatPriceCompact(token.priceUsd);
+
+  const deltaEl = $('heroDelta');
+  const chg = Number(token.priceChange24hPct);
+  if (Number.isFinite(chg)) {
+    deltaEl.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(1)}% 24h`;
+    deltaEl.className = `mono token-delta ${chg >= 0 ? 'up' : 'down'}`;
+  } else {
+    deltaEl.textContent = '24h —';
+    deltaEl.className = 'mono token-delta';
+  }
+
+  $('heroFdv').textContent = token.fdvUsd ? `FDV ${formatUsdCompact(token.fdvUsd)}` : 'FDV —';
+
+  // Data Tier Pill + Flags
+  const tier = String(dossier.dataTier || 'PUBLIC_FALLBACK').toUpperCase();
+  const tierText =
+    tier === 'ANALYST'
+      ? 'LIVE COINGECKO ANALYST + SOLANA RPC'
+      : tier === 'SNAPSHOT_VERIFIED'
+        ? 'VERIFIED SNAPSHOT + LIVE RPC'
+        : 'PUBLIC 300-TRADE PREVIEW';
+  const tierCls =
+    tier === 'ANALYST' ? 'tier-analyst' : tier === 'SNAPSHOT_VERIFIED' ? 'tier-snapshot' : 'tier-fallback';
+
+  const flags = (Array.isArray(dossier.flags) ? dossier.flags : [])
+    .filter((f) => !(tier === 'SNAPSHOT_VERIFIED' && String(f).toUpperCase() === 'SNAPSHOT_BACKED'))
+    .slice(0, 3);
+  $('heroTierBadges').innerHTML =
+    `<span class="tier-pill ${tierCls}" title="${esc(dossier.tierNote || '')}">${esc(tierText)}</span>` +
+    flags
+      .map((f) => `<span class="flag-pill">${esc(String(f).replace(/_/g, ' '))}</span>`)
+      .join('');
+
+  // 2. Declarative Serif Headline with clickable inline [1], [2], [3] chips
+  renderHeadline(dossier.headline);
+
+  // 3. Archival Verdict Stamp (Animation #2: 220ms stamp drop)
+  const stamp = $('verdictStamp');
+  const tone = verdict.tone || 'slate';
+  stamp.className = `verdict-stamp tone-${tone}`;
+  $('verdictLabel').textContent = verdict.label || 'FORENSIC AUDIT';
+  $('verdictHds').textContent = String(Math.round(Number(verdict.hds ?? metrics.hds ?? 0)));
+  void stamp.offsetWidth;
+  stamp.classList.add('stamp-drop');
+
+  // 4. 4-Metric KPI Strip (aligned 1:1 with citations [1], [2], [3], [4])
+  const corPct = toPct(metrics.cor);
+  const hmoPct = toPct(metrics.hmo);
+  const lcasPct = toPct(metrics.lcas);
+  const uwsPct = toPct(metrics.uws);
+  const holderDelta = Number(metrics.holderGrowthPct);
+  const capMeta = dossier?.paystub?.capTableMeta || null;
+
+  const kpiCor = $('kpiCor');
+  kpiCor.textContent = corPct != null ? `${corPct.toFixed(1)}%` : '—';
+  kpiCor.className = `kpi-value mono ${corPct >= 65 ? 'tone-crimson' : corPct <= 35 ? 'tone-forest' : ''}`;
+  const kpiCorCaption = $('kpiCorCaption');
+  if (kpiCorCaption) {
+    kpiCorCaption.textContent = `${formatUsdCompact(metrics.top20RealizedUsd)} cashed out by non-bot winners`;
+  }
+
+  const kpiHmo = $('kpiHmo');
+  kpiHmo.textContent = hmoPct != null ? `${hmoPct.toFixed(1)}%` : '—';
+  kpiHmo.className = `kpi-value mono ${hmoPct >= 50 ? 'tone-amber' : ''}`;
+  const kpiHmoCaption = $('kpiHmoCaption');
+  if (kpiHmoCaption && capMeta) {
+    kpiHmoCaption.textContent = `${capMeta.auditedDexWhales} DEX whales audited · ${capMeta.cexTransferVaultsExcluded} CEX vaults excl.`;
+  }
+
+  const holderStr = Number.isFinite(holderDelta)
+    ? `${holderDelta >= 0 ? '+' : ''}${holderDelta.toFixed(1)}%`
+    : '—';
+  const kpiHolder = $('kpiRealized');
+  kpiHolder.textContent = holderStr;
+  kpiHolder.className = `kpi-value mono ${holderDelta > 15 ? 'tone-amber' : ''}`;
+  const kpiHolderCaption = $('kpiHolderCaption');
+  if (kpiHolderCaption) {
+    kpiHolderCaption.textContent =
+      lcasPct != null
+        ? `30-day holder Δ · ${lcasPct.toFixed(0)}% late-crowd arrival`
+        : '30-day holder growth vs. late-crowd arrival';
+  }
+
+  const kpiUws = $('kpiHolderUws');
+  kpiUws.textContent = uwsPct != null ? `${uwsPct.toFixed(1)}%` : '—';
+  kpiUws.className = `kpi-value mono ${uwsPct >= 55 ? 'tone-amber' : ''}`;
+  const kpiUwsCaption = $('kpiUwsCaption');
+  if (kpiUwsCaption) {
+    const avgCost = Number(metrics.top40AvgCostUsd || 0);
+    kpiUwsCaption.textContent =
+      avgCost > 0
+        ? `Trapped below ${formatPriceCompact(avgCost)} avg DEX cost`
+        : 'Audited DEX whales trapped below weighted cost';
+  }
+
+  // 5. Signature Exhibit A — The Extraction Canyon
+  renderExtractionCanyon({
+    containerEl: $('canyonChartContainer'),
+    readoutEl: $('canyonReadout'),
+    dossier,
+    walletOverlay: state.walletOverlay,
+  });
+
+  const poolNoteParts = [];
+  if (token.topPoolDexId) poolNoteParts.push(`Top Pool: ${token.topPoolDexId}`);
+  if (metrics.wsm && Number(metrics.wsm) > 0) poolNoteParts.push(`Winner Spread: ${Number(metrics.wsm).toFixed(2)}×`);
+  $('canyonPoolNote').textContent = poolNoteParts.join(' · ');
+
+  // 6. Exhibit B — Top-10 Non-Bot Winners
+  renderWinnerLedger(dossier);
+
+  // 7. Exhibit C — Cap-Table Cost-Basis Strip
+  renderCapTableStrip(dossier);
+
+  // 8. Solana On-Chain Fine Print Strip
+  renderFinePrintStrip(dossier);
+
+  // 9. Zero-DB On-Chain Fact-Stamp Ledger
+  renderOnChainReceipts(dossier);
+
+  // 10. Populate Progressive Disclosure Fact-Check Drawer (stays CLOSED until user clicks)
+  renderFactCheckDrawer(dossier);
+
+  // Update sources button count
+  const citeCount = Array.isArray(dossier.citations) ? dossier.citations.length : 6;
+  $('sourcesCountRange').textContent = `[1–${Math.max(1, citeCount)}]`;
+}
+
+function renderHeadline(headline) {
+  const hEl = $('heroHeadline');
+  const sEl = $('heroSubhead');
+  if (!hEl) return;
+
+  // Render inline [n] chips bound tightly to preceding word + trailing punctuation inside nowrap .cite-anchor
+  let rawText = '';
+  if (Array.isArray(headline?.segments) && headline.segments.length > 0) {
+    rawText = headline.segments
+      .map((seg) => {
+        if (seg.type === 'cite') {
+          const idx = Number(seg.index || String(seg.value || '').replace(/\D/g, '') || 1);
+          return `[${idx}]`;
+        }
+        return String(seg.value || '');
+      })
+      .join('');
+  } else {
+    rawText = String(headline?.text || 'Auditing Solana harvest divergence and whale cost basis.');
+  }
+
+  const normalized = rawText.replace(/\s+\[(\d+)\]/g, '[$1]').replace(/\[(\d+)\]\s+([,.;:!?])/g, '[$1]$2');
+  const html = esc(normalized).replace(
+    /(\S+)\[(\d+)\]([,.;:!?]?)/g,
+    '<span class="cite-anchor">$1$3<button type="button" class="cite-chip" data-cite-index="$2" title="Inspect citation [$2]">[$2]</button></span>'
+  );
+  hEl.innerHTML = html;
+
+  sEl.textContent =
+    headline?.subhead ||
+    state.currentDossier?.verdict?.summary ||
+    'Deterministic forensics computed from CoinGecko on-chain PnL & Solana Mainnet RPC.';
+}
+
+// ============================================================================
+// Exhibit B: Top-10 Non-Bot Realized Winners + Inline Pedigree Check
+// ============================================================================
+
+function renderWinnerLedger(dossier) {
+  const listEl = $('winnerList');
+  if (!listEl) return;
+  const winners = Array.isArray(dossier?.paystub?.topWinners)
+    ? dossier.paystub.topWinners.filter((w) => !w.isBot).slice(0, 10)
+    : [];
+
+  if (winners.length === 0) {
+    listEl.innerHTML =
+      '<div style="padding:18px 0;color:#5C5852;font-size:0.82rem;">No non-bot realized winner breakdown available for this asset (e.g., pre-2023 base asset or recent preview mode). Inspect Cap-Table &amp; Solana RPC audit at right.</div>';
+    return;
+  }
+
+  const maxTotal = Math.max(
+    1,
+    ...winners.map((w) => Math.max(0, Number(w.realizedUsd || 0)) + Math.max(0, Number(w.unrealizedUsd || w.remainingUsd || 0)))
+  );
+
+  listEl.innerHTML = winners
+    .map((w, idx) => {
+      const realized = Math.max(0, Number(w.realizedUsd || 0));
+      const unrealized = Math.max(0, Number(w.unrealizedUsd || w.remainingUsd || 0));
+      const realW = Math.min(100, (realized / maxTotal) * 100);
+      const unW = Math.min(100 - realW, (unrealized / maxTotal) * 100);
+      const liqPct = toPct(w.liquidatedRatio);
+      const addr = w.wallet || '';
+      const short = w.shortWallet || shortAddr(addr);
+
+      return `<div class="winner-row" data-wallet="${esc(addr)}">
+        <div class="winner-row-top">
+          <span class="winner-rank mono">#${idx + 1}</span>
+          <div class="winner-id">
+            <a href="https://solscan.io/account/${encodeURIComponent(addr)}" target="_blank" rel="noopener noreferrer" class="winner-addr mono" title="Inspect wallet on Solscan">${esc(short)}</a>
+            ${w.label ? `<span class="winner-tag">${esc(w.label)}</span>` : ''}
+          </div>
+          <div class="winner-nums mono">
+            <span class="winner-realized-amt">${esc(formatUsdCompact(realized))}</span>
+            <span class="winner-pct">${liqPct != null ? `${liqPct.toFixed(0)}% exited` : ''}</span>
+          </div>
+          <button type="button" class="btn-pedigree" data-pedigree-wallet="${esc(addr)}">Pedigree</button>
+        </div>
+        <div class="winner-bar-track" title="Cashed out ${esc(formatUsdCompact(realized))} · Remaining ${esc(formatUsdCompact(unrealized))}">
+          <div class="winner-bar-realized" style="width:${realW.toFixed(1)}%"></div>
+          <div class="winner-bar-unrealized" style="width:${unW.toFixed(1)}%"></div>
+        </div>
+        <div class="pedigree-slot hidden" data-pedigree-slot="${esc(addr)}"></div>
+      </div>`;
+    })
+    .join('');
+
+  listEl.querySelectorAll('[data-pedigree-wallet]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const wallet = btn.getAttribute('data-pedigree-wallet');
+      if (wallet) handlePedigreeClick(wallet, btn);
+    });
+  });
+}
+
+async function handlePedigreeClick(wallet, btn) {
+  const slot = document.querySelector(`[data-pedigree-slot="${CSS.escape(wallet)}"]`);
+  if (!slot) return;
+
+  if (!slot.classList.contains('hidden') && slot.dataset.loaded === '1') {
+    slot.classList.add('hidden');
+    return;
+  }
+
+  slot.classList.remove('hidden');
+  slot.innerHTML = '<div class="pedigree-card"><span>Checking cross-token lifetime pedigree…</span></div>';
+  btn.disabled = true;
+
+  try {
+    let ped = state.pedigreeCache.get(wallet);
+    if (!ped) {
+      const res = await fetch(`/api/pedigree/${encodeURIComponent(wallet)}`);
+      ped = await res.json();
+      if (!res.ok) throw new Error(ped?.error || `Pedigree lookup failed (${res.status})`);
+      state.pedigreeCache.set(wallet, ped);
+    }
+
+    const rawLabel =
+      ped.pedigreeLabel ||
+      ped.badge ||
+      ped.archetype ||
+      ped.classification ||
+      (Number(ped.tokensTraded ?? ped.tokenCount ?? 0) <= 2 ? 'SINGLE-TOKEN SNIPER' : 'SERIAL HARVESTER');
+    const upper = String(rawLabel).toUpperCase();
+    const badgeCls = upper.includes('SNIPER')
+      ? 'sniper'
+      : upper.includes('HARVESTER')
+        ? 'harvester'
+        : 'neutral';
+
+    const tokens = Number(ped.tokensTraded ?? ped.tokenCount ?? ped.uniqueTokens ?? 0);
+    const totalPnl = Number(ped.lifetimePnlUsd ?? ped.totalPnlUsd ?? ped.realizedPnlUsd ?? 0);
+
+    slot.dataset.loaded = '1';
+    slot.innerHTML = `<div class="pedigree-card">
+      <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+        <span class="pedigree-badge ${badgeCls}">${esc(upper)}</span>
+        <span class="mono"><strong>${esc(formatUsdCompact(totalPnl))}</strong> lifetime PnL</span>
+        ${tokens > 0 ? `<span class="mono" style="color:#5C5852;">· ${esc(tokens)} tokens</span>` : ''}
+      </div>
+      <button type="button" class="btn-pedigree" data-open-wallet="${esc(wallet)}">Paystub ↗</button>
+    </div>`;
+
+    slot.querySelector('[data-open-wallet]')?.addEventListener('click', () => {
+      openWalletPaystub(wallet);
+    });
+  } catch (err) {
+    slot.innerHTML = `<div class="pedigree-card"><span>${esc(err?.message || 'Pedigree unavailable')}</span></div>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ============================================================================
+// Exhibit C: Cap-Table Cost-Basis Strip (Horizontal SVG Dot-Strip)
+// ============================================================================
+
+function renderCapTableStrip(dossier) {
+  const wrap = $('capStripContainer');
+  const readout = $('capReadout');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+
+  const capTable = Array.isArray(dossier?.paystub?.capTable) ? dossier.paystub.capTable : [];
+  const capMeta = dossier?.paystub?.capTableMeta || null;
+  const nowPrice = Number(dossier?.token?.priceUsd || dossier?.series?.bands?.currentPriceUsd || 0);
+  const validWhales = capTable.filter((h) => Number(h.avgBuyUsd) > 0);
+
+  // Always show transparent DEX cost-basis cohort audit count in Exhibit C title
+  const capTitleEl = wrap.closest('.cap-col')?.querySelector('.exhibit-title');
+  if (capTitleEl) {
+    const auditedN = capMeta ? capMeta.auditedDexWhales : validWhales.length;
+    const cexM = capMeta ? capMeta.cexTransferVaultsExcluded : 0;
+    capTitleEl.textContent = `${auditedN} DEX cost-basis whales audited · ${cexM} CEX/transfer vaults excluded`;
+  }
+
+  if (validWhales.length === 0 || nowPrice <= 0) {
+    wrap.innerHTML =
+      '<div style="padding:26px 8px;text-align:center;color:#5C5852;font-size:0.8rem;">No DEX swap cost-basis records in top-40 holders (all top wallets are CEX/transfer vaults).</div>';
+    return;
+  }
+
+  const W = 460;
+  const H = 148;
+  const padL = 22;
+  const padR = 22;
+  const padT = 26;
+  const padB = 34;
+  const plotW = W - padL - padR;
+
+  // Use log10 scale clamped to [nowPrice/20, nowPrice*20] so outliers never crush the strip
+  const minBound = Math.min(nowPrice * 0.25, ...validWhales.map((h) => Math.max(nowPrice / 20, Number(h.avgBuyUsd))));
+  const maxBound = Math.max(nowPrice * 2.2, ...validWhales.map((h) => Math.min(nowPrice * 20, Number(h.avgBuyUsd))));
+  const logMin = Math.log10(Math.max(1e-12, minBound));
+  const logMax = Math.log10(Math.max(minBound * 1.1, maxBound));
+
+  const xOf = (price) => {
+    const lp = Math.log10(Math.max(minBound, Math.min(maxBound, price)));
+    const frac = (lp - logMin) / Math.max(1e-6, logMax - logMin);
+    return padL + frac * plotW;
+  };
+
+  const nowX = xOf(nowPrice);
+  const axisY = H - padB;
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const sEl = (tag, attrs = {}, txt = null) => {
+    const n = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+    if (txt !== null) n.textContent = String(txt);
+    return n;
+  };
+
+  const svg = sEl('svg', {
+    class: 'cap-svg',
+    viewBox: `0 0 ${W} ${H}`,
+    role: 'img',
+    'aria-label': 'Audited DEX cost-basis whales compared to current price',
+  });
+
+  // Shaded zones: left of NOW = Profit / House Money, right of NOW = Underwater
+  svg.appendChild(
+    sEl('rect', {
+      x: padL,
+      y: padT,
+      width: Math.max(0, nowX - padL),
+      height: axisY - padT,
+      fill: 'rgba(196, 43, 43, 0.05)',
+    })
+  );
+  svg.appendChild(
+    sEl('rect', {
+      x: nowX,
+      y: padT,
+      width: Math.max(0, padL + plotW - nowX),
+      height: axisY - padT,
+      fill: 'rgba(184, 107, 20, 0.06)',
+    })
+  );
+
+  // Subtle inline zone directional labels
+  if (nowX - padL > 72) {
+    svg.appendChild(
+      sEl(
+        'text',
+        {
+          x: padL + 6,
+          y: padT + 11,
+          'text-anchor': 'start',
+          fill: '#C42B2B',
+          'fill-opacity': 0.72,
+          'font-family': 'JetBrains Mono, ui-monospace, monospace',
+          'font-size': 8.5,
+          'font-weight': 600,
+        },
+        '← IN PROFIT'
+      )
+    );
+  }
+  if (padL + plotW - nowX > 82) {
+    svg.appendChild(
+      sEl(
+        'text',
+        {
+          x: padL + plotW - 6,
+          y: padT + 11,
+          'text-anchor': 'end',
+          fill: '#B86B14',
+          'fill-opacity': 0.78,
+          'font-family': 'JetBrains Mono, ui-monospace, monospace',
+          'font-size': 8.5,
+          'font-weight': 600,
+        },
+        'UNDERWATER →'
+      )
+    );
+  }
+
+  // Baseline axis
+  svg.appendChild(
+    sEl('line', {
+      x1: padL,
+      y1: axisY,
+      x2: padL + plotW,
+      y2: axisY,
+      stroke: '#C8BFAF',
+      'stroke-width': 1,
+    })
+  );
+
+  // NOW vertical rule
+  svg.appendChild(
+    sEl('line', {
+      x1: nowX,
+      y1: padT - 4,
+      x2: nowX,
+      y2: axisY + 4,
+      stroke: '#141413',
+      'stroke-width': 1.8,
+      'stroke-dasharray': '3 2',
+    })
+  );
+  svg.appendChild(
+    sEl(
+      'text',
+      {
+        x: nowX,
+        y: padT - 9,
+        'text-anchor': 'middle',
+        fill: '#141413',
+        'font-family': 'JetBrains Mono, ui-monospace, monospace',
+        'font-size': 9.5,
+        'font-weight': 700,
+      },
+      `NOW ${formatPriceCompact(nowPrice)}`
+    )
+  );
+
+  // Axis min / max labels
+  svg.appendChild(
+    sEl(
+      'text',
+      {
+        x: padL,
+        y: H - 12,
+        'text-anchor': 'start',
+        fill: '#5C5852',
+        'font-family': 'JetBrains Mono, ui-monospace, monospace',
+        'font-size': 9.5,
+      },
+      formatPriceCompact(minBound)
+    )
+  );
+  svg.appendChild(
+    sEl(
+      'text',
+      {
+        x: padL + plotW,
+        y: H - 12,
+        'text-anchor': 'end',
+        fill: '#5C5852',
+        'font-family': 'JetBrains Mono, ui-monospace, monospace',
+        'font-size': 9.5,
+      },
+      formatPriceCompact(maxBound)
+    )
+  );
+
+  // Plot Top-40 human whale dots with deterministic vertical jitter to prevent stacking
+  const maxVal = Math.max(1, ...validWhales.map((h) => Number(h.valueUsd || 0)));
+  validWhales.slice(0, 40).forEach((h, idx) => {
+    const cx = xOf(Number(h.avgBuyUsd));
+    const lane = (idx % 5) / 4; // 5 clean horizontal lanes
+    const cy = padT + 14 + lane * (axisY - padT - 28);
+    const weight = Math.sqrt(Math.max(0, Number(h.valueUsd || 0)) / maxVal);
+    const r = 3.8 + weight * 4.5;
+    const isUnderwater = Boolean(h.underwater ?? Number(h.avgBuyUsd) > nowPrice);
+    const fill = isUnderwater ? '#B86B14' : '#C42B2B';
+
+    const circle = sEl('circle', {
+      cx: cx.toFixed(1),
+      cy: cy.toFixed(1),
+      r: r.toFixed(1),
+      fill,
+      'fill-opacity': 0.82,
+      stroke: '#FFFFFF',
+      'stroke-width': 1.1,
+      style: 'cursor:pointer;',
+    });
+
+    circle.addEventListener('pointerenter', () => {
+      if (!readout) return;
+      const prrPct = toPct(h.prr);
+      const status = isUnderwater ? 'Underwater' : prrPct >= 80 ? 'House Money' : 'In Profit';
+      readout.textContent = `${h.shortWallet || shortAddr(h.wallet)} · Avg ${formatPriceCompact(h.avgBuyUsd)} · ${formatUsdCompact(h.valueUsd)} (${status})`;
+    });
+    circle.addEventListener('pointerleave', () => {
+      if (readout) readout.textContent = 'Hover a whale dot';
+    });
+
+    svg.appendChild(circle);
+  });
+
+  wrap.appendChild(svg);
+}
+
+// ============================================================================
+// Solana On-Chain Fine Print Strip & Zero-DB On-Chain Fact-Stamp Ledger
+// ============================================================================
+
+function renderFinePrintStrip(dossier) {
+  const strip = $('finePrintStrip');
+  if (!strip) return;
+  const audit = dossier?.solanaAudit || {};
+  const excluded = Array.isArray(dossier?.paystub?.excludedAccounts) ? dossier.paystub.excludedAccounts : [];
+  const badges = [];
+
+  const progLabel = audit.isToken2022 ? 'Token-2022' : 'SPL Token';
+  badges.push(`<span class="fp-badge ${audit.isToken2022 ? 'warn' : 'ok'}">${esc(progLabel)}</span>`);
+
+  const mintRevoked = !audit.mintAuthority;
+  badges.push(
+    `<span class="fp-badge ${mintRevoked ? 'ok' : 'danger'}">Mint Auth: ${mintRevoked ? 'Revoked ✓' : 'LIVE ⚠'}</span>`
+  );
+
+  const freezeRevoked = !audit.freezeAuthority;
+  badges.push(
+    `<span class="fp-badge ${freezeRevoked ? 'ok' : 'danger'}">Freeze Auth: ${freezeRevoked ? 'Revoked ✓' : 'LIVE ⚠'}</span>`
+  );
+
+  if (Array.isArray(audit.extensions)) {
+    audit.extensions.slice(0, 4).forEach((ext) => {
+      const sev = String(ext.severity || '').toLowerCase();
+      const cls = sev === 'high' || sev === 'danger' ? 'danger' : sev === 'medium' || sev === 'warn' ? 'warn' : '';
+      badges.push(`<span class="fp-badge ${cls}" title="${esc(ext.summary || '')}">${esc(ext.name)}</span>`);
+    });
+  }
+
+  badges.push(
+    `<button type="button" class="fp-badge info" id="btnShowExcludedHygiene">${excluded.length} LP/PDA/HFT Excluded ▸</button>`
+  );
+
+  strip.innerHTML = badges.join('');
+
+  $('btnShowExcludedHygiene')?.addEventListener('click', () => {
+    openFactCheckDrawer(null, 'hygiene');
+  });
+}
+
+function renderOnChainReceipts(dossier) {
+  const list = $('onChainReceiptsList');
+  const refEl = $('receiptsRefKey');
+  if (!list) return;
+  const audit = dossier?.solanaAudit || {};
+  const receipts = Array.isArray(audit.onChainReceipts) ? audit.onChainReceipts : [];
+
+  if (refEl) {
+    refEl.textContent = audit.referenceKey ? `ref:${shortAddr(audit.referenceKey)}` : '';
+  }
+
+  if (receipts.length === 0) {
+    list.innerHTML = `<div class="receipts-empty">
+      <span>No on-chain SPL Memo receipts stamped for this mint yet.</span>
+      <button type="button" class="btn-cobalt" id="btnEmptyStamp">Stamp via Blink</button>
+    </div>`;
+    $('btnEmptyStamp')?.addEventListener('click', openBlinkModal);
+    return;
+  }
+
+  list.innerHTML = receipts
+    .slice(0, 5)
+    .map((r) => {
+      const isCounter = String(r.kind || '').toLowerCase().includes('counter') || String(r.memo || '').includes('WGP1C');
+      const url = r.solscanUrl || (r.signature ? `https://solscan.io/tx/${encodeURIComponent(r.signature)}` : '#');
+      return `<div class="receipt-item">
+        <div class="receipt-item-head">
+          <span class="receipt-kind ${isCounter ? 'counter' : ''}">${isCounter ? 'COUNTER-CLAIM' : 'FACT-STAMP'}</span>
+          <span class="mono" style="font-size:0.68rem;color:#5C5852;">
+            ${r.slot ? `Slot #${esc(r.slot)} · ` : ''}
+            <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(shortAddr(r.signature || 'tx'))} ↗</a>
+          </span>
+        </div>
+        <div class="receipt-memo">${esc(r.authorNote || r.memo || 'Verified SPL Memo receipt')}</div>
+      </div>`;
+    })
+    .join('');
+}
+
+// ============================================================================
+// Progressive Disclosure — Right 380px Fact-Check Drawer
+// ============================================================================
+
+function renderFactCheckDrawer(dossier) {
+  const citeList = $('citationList');
+  const hygieneWrap = $('hygieneTableWrap');
+  const digestCard = $('digestCard');
+  const rawPre = $('rawJsonPre');
+
+  const citations = Array.isArray(dossier?.citations) ? dossier.citations : [];
+  citeList.innerHTML =
+    citations.length > 0
+      ? citations
+          .map((c) => {
+            const idx = Number(c.index || 1);
+            return `<li class="citation-row" id="citation-row-${idx}" data-cite-row="${idx}">
+              <div class="citation-row-head">
+                <div><span class="citation-num mono">[${idx}]</span><strong>${esc(c.label)}</strong></div>
+                <span class="citation-val mono">${esc(c.displayValue)}</span>
+              </div>
+              <div class="citation-math mono">
+                <div><strong>Formula:</strong> ${esc(c.formula)}</div>
+                ${c.substitution ? `<div style="margin-top:3px;color:#5C5852;"><strong>Values:</strong> ${esc(c.substitution)}</div>` : ''}
+              </div>
+              <div class="citation-meta mono">
+                <div class="citation-endpoint">Endpoint: ${esc(c.endpoint)}</div>
+                <div>Source: ${esc(c.source)} · UTC: ${esc(c.fetchedAtUtc)}${c.slot ? ` · Slot #${esc(c.slot)}` : ''}</div>
+                ${c.notes ? `<div>Note: ${esc(c.notes)}</div>` : ''}
+                ${c.externalUrl ? `<a class="citation-link" href="${esc(c.externalUrl)}" target="_blank" rel="noopener noreferrer">Verify Externally ↗</a>` : ''}
+              </div>
+            </li>`;
+          })
+          .join('')
+      : '<li class="citation-row">No citations attached to this dossier.</li>';
+
+  const excluded = Array.isArray(dossier?.paystub?.excludedAccounts) ? dossier.paystub.excludedAccounts : [];
+  const capMeta = dossier?.paystub?.capTableMeta || null;
+  const cohortBanner = capMeta
+    ? `<div class="mono" style="font-size:0.72rem;color:#5C5852;margin-bottom:8px;padding:6px 8px;background:#F2ECE3;border:1px solid #DDD6C9;border-radius:3px;">${esc(capMeta.auditedDexWhales)} DEX cost-basis whales audited (${esc(capMeta.fromTopHolders)} top_holders + ${esc(capMeta.fromTopTraders)} retained winners) · ${esc(capMeta.cexTransferVaultsExcluded)} CEX/transfer vaults excluded · ${esc(capMeta.hftBotsExcluded)} HFT/MEV bots stripped</div>`
+    : '';
+  if (excluded.length > 0) {
+    hygieneWrap.innerHTML =
+      cohortBanner +
+      `<table class="hygiene-table">
+      <thead><tr><th>Account</th><th>Reason</th><th>Classification / Program</th></tr></thead>
+      <tbody>
+        ${excluded
+          .map(
+            (ex) => `<tr>
+            <td class="mono"><a href="https://solscan.io/account/${encodeURIComponent(ex.wallet)}" target="_blank" rel="noopener noreferrer">${esc(ex.shortWallet || shortAddr(ex.wallet))}</a></td>
+            <td class="mono">${esc(ex.reason)}</td>
+            <td>${esc(ex.programName || '—')}</td>
+          </tr>`
+          )
+          .join('')}
+      </tbody>
+    </table>`;
+  } else {
+    hygieneWrap.innerHTML =
+      cohortBanner +
+      '<div style="font-size:0.75rem;color:#5C5852;">No LP/PDA/HFT/MEV accounts were excluded in the audited set.</div>';
+  }
+
+  const tel = dossier?.telemetry || {};
+  digestCard.innerHTML = `
+    <div><strong>Report SHA-256:</strong> ${esc(dossier.digestSha256 || '—')}</div>
+    <div><strong>Data Tier:</strong> ${esc(dossier.dataTier || '—')} · <strong>Subrequests:</strong> ${esc(tel.subrequests ?? '—')}</div>
+    <div><strong>Fetched UTC:</strong> ${esc(dossier.fetchedAtUtc || '—')}</div>
+    <div style="margin-top:4px;"><button type="button" class="btn-pedigree" id="btnCopySha">Copy SHA-256</button></div>
+  `;
+  $('btnCopySha')?.addEventListener('click', () => {
+    if (dossier.digestSha256) copyText(dossier.digestSha256, 'Copied report SHA-256 digest');
+  });
+
+  // Always collapsed by default
+  const details = $('rawPayloadDetails');
+  if (details) details.open = false;
+  if (rawPre) rawPre.textContent = JSON.stringify(dossier, null, 2);
+}
+
+function openFactCheckDrawer(citeIndex = null, focusSection = null) {
+  const drawer = $('factDrawer');
+  const backdrop = $('drawerBackdrop');
+  if (!drawer || !backdrop) return;
+  drawer.classList.add('open');
+  drawer.setAttribute('aria-hidden', 'false');
+  backdrop.classList.remove('hidden');
+
+  if (focusSection === 'hygiene') {
+    $('hygieneTableWrap')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+
+  if (citeIndex != null) {
+    const row = $(`citation-row-${citeIndex}`);
+    if (row) {
+      row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      row.classList.remove('cite-flash');
+      void row.offsetWidth;
+      row.classList.add('cite-flash');
+    }
+  }
+}
+
+function closeFactCheckDrawer() {
+  const drawer = $('factDrawer');
+  const backdrop = $('drawerBackdrop');
+  if (!drawer || !backdrop) return;
+  drawer.classList.remove('open');
+  drawer.setAttribute('aria-hidden', 'true');
+  backdrop.classList.add('hidden');
+}
+
+// ============================================================================
+// Viral Media Actions: Export PNG, Share to X, Publish Permalink, Blink, Embed
+// ============================================================================
+
+function openModal(kicker, title, html) {
+  $('modalKicker').textContent = kicker;
+  $('modalTitle').textContent = title;
+  $('modalBody').innerHTML = html;
+  $('modalBackdrop').classList.remove('hidden');
+}
+
+function closeModal() {
+  $('modalBackdrop').classList.add('hidden');
+}
+
+async function handleExportPngModal() {
+  const dossier = state.currentDossier;
+  if (!dossier) return;
+  openModal('WHOGOTPAID MEDIA STUDIO', '1200×630 Forensic Evidence Card', '<p style="color:#5C5852;">Rendering 2× Retina newsprint PNG…</p>');
+
+  try {
+    const card = await renderEvidenceCardPng(dossier, {
+      permalinkDisplay: state.lastPublishedUrl
+        ? state.lastPublishedUrl.replace(/^https?:\/\//, '')
+        : `${PUBLIC_BASE_URL.replace(/^https?:\/\//, '')}/?mint=${shortAddr(dossier.mint)}`,
+    });
+    const kb = (card.bytes / 1024).toFixed(1);
+    const sym = String(dossier?.token?.symbol || 'token').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+    openModal(
+      'WHOGOTPAID MEDIA STUDIO',
+      `1200×630 Forensic Evidence Card (${kb} KB)`,
+      `
+        <img class="evidence-preview-img" src="${card.dataUrl}" alt="1200x630 Evidence Card Preview" />
+        <div class="modal-actions">
+          <button type="button" class="btn-primary" id="modalDownloadPng">Download PNG</button>
+          <button type="button" class="btn-secondary" id="modalCopyPng">Copy PNG to Clipboard</button>
+          <button type="button" class="btn-cobalt" id="modalShareX">Copy PNG &amp; Share to X</button>
+        </div>
+        <p style="margin:0;font-size:0.74rem;color:#5C5852;">
+          Rendered client-side at 2× Retina (2400×1260 → 1200×630 PNG · 0ms server CPU) with CoinGecko attribution &amp; report digest.
+        </p>
+      `
+    );
+
+    $('modalDownloadPng')?.addEventListener('click', () => {
+      downloadPngBlob(card.blob, `whogotpaid-${sym}-evidence.png`);
+      showToast('Downloaded 1200×630 Evidence Card PNG');
+    });
+    $('modalCopyPng')?.addEventListener('click', async () => {
+      const ok = await copyPngToClipboard(card.blob);
+      showToast(ok ? 'Card copied to clipboard!' : 'Clipboard PNG unsupported in this browser — use Download PNG.');
+    });
+    $('modalShareX')?.addEventListener('click', () => shareToXWithCard(card.blob));
+  } catch (err) {
+    openModal('WHOGOTPAID MEDIA STUDIO', 'Export Error', `<p style="color:#C42B2B;">${esc(err?.message || 'Canvas PNG render failed')}</p>`);
+  }
+}
+
+async function shareToXWithCard(preRenderedBlob = null) {
+  const dossier = state.currentDossier;
+  if (!dossier) return;
+
+  let blob = preRenderedBlob;
+  if (!blob) {
+    try {
+      const card = await renderEvidenceCardPng(dossier);
+      blob = card.blob;
+    } catch {
+      blob = null;
+    }
+  }
+
+  let copied = false;
+  if (blob) {
+    copied = await copyPngToClipboard(blob);
+  }
+
+  const sym = dossier?.token?.symbol ? `$${dossier.token.symbol}` : 'Solana token';
+  const verdict = dossier?.verdict?.label || 'FORENSIC AUDIT';
+  const hds = Math.round(Number(dossier?.verdict?.hds ?? dossier?.metrics?.hds ?? 0));
+  const cleanHead = String(dossier?.headline?.text || '').replace(/\[\d+\]/g, '').trim();
+  const shareUrl = state.lastPublishedUrl || `${window.location.origin}/?mint=${encodeURIComponent(dossier.mint)}`;
+  const tweetText = `${sym} — ${verdict} (HDS ${hds}/100)\n\n${cleanHead}\n\nAudit via @WhoGotPaid · Data provided by CoinGecko`;
+  const intent = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}&url=${encodeURIComponent(shareUrl)}`;
+
+  showToast(copied ? 'Card copied! Paste (Ctrl+V) in X' : 'Opening X composer — download PNG to attach card');
+  window.open(intent, '_blank', 'noopener,noreferrer');
+}
+
+async function handlePublishPermalink() {
+  const dossier = state.currentDossier;
+  if (!dossier) return;
+  openModal('PERMALINK PUBLISHER', 'Publishing Verifiable Permalink…', '<p style="color:#5C5852;">Generating 1200×630 Evidence PNG and publishing deduplicated OG card…</p>');
+
+  try {
+    const card = await renderEvidenceCardPng(dossier);
+    const payload = {
+      mint: dossier.mint,
+      pngBase64: card.base64,
+      dossierSummary: {
+        symbol: dossier.token?.symbol,
+        name: dossier.token?.name,
+        token: dossier.token,
+        verdict: dossier.verdict,
+        metrics: dossier.metrics,
+        headline: dossier.headline,
+        digestSha256: dossier.digestSha256,
+      },
+    };
+
+    const res = await fetch('/api/publish', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out?.error || `Publish failed (${res.status})`);
+
+    state.lastPublishedUrl = out.permalinkUrl;
+    openModal(
+      'VERIFIABLE PERMALINK READY',
+      `Published /r/${out.slug}`,
+      `
+        <div class="modal-field">
+          <label>Shareable Permalink (with live X / Discord 1200×630 OG Card)</label>
+          <div class="code-block">${esc(out.permalinkUrl)}</div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn-primary" id="btnCopyPermalink">Copy Permalink</button>
+          <a href="${esc(out.permalinkUrl)}" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="text-decoration:none;">Open Permalink ↗</a>
+          <button type="button" class="btn-cobalt" id="btnSharePermalinkX">Share Permalink on X</button>
+        </div>
+        <img class="evidence-preview-img" src="${card.dataUrl}" alt="Published OG Card Preview" />
+        <p style="margin:0;font-size:0.74rem;color:#5C5852;">
+          OG Image: <span class="mono">${esc(out.ogImageUrl)}</span> · Size: ${(card.bytes / 1024).toFixed(1)} KB${out.deduped ? ' · Deduplicated snapshot reused (0 KV writes)' : ''}.
+        </p>
+      `
+    );
+
+    $('btnCopyPermalink')?.addEventListener('click', () => copyText(out.permalinkUrl, 'Permalink copied!'));
+    $('btnSharePermalinkX')?.addEventListener('click', () => shareToXWithCard(card.blob));
+  } catch (err) {
+    openModal('PERMALINK PUBLISHER', 'Publish Failed', `<p style="color:#C42B2B;">${esc(err?.message || 'Unable to publish permalink')}</p>`);
+  }
+}
+
+function openBlinkModal() {
+  const dossier = state.currentDossier;
+  if (!dossier) return;
+  const mint = dossier.mint;
+  const sym = dossier?.token?.symbol || shortAddr(mint);
+  const actionEndpoint = `${PUBLIC_BASE_URL}/api/actions/stamp/${mint}`;
+  const dialUrl = `https://dial.to/?action=${encodeURIComponent(`solana-action:${actionEndpoint}`)}`;
+
+  openModal(
+    'SOLANA ACTIONS v2.1.3 BLINK',
+    `Stamp $${sym} Forensic Receipt On-Chain`,
+    `
+      <p style="margin:0;font-size:0.84rem;color:#5C5852;">
+        Anchor this dossier's SHA-256 digest onto Solana Mainnet via <strong>SPL Memo v2</strong> (0 SOL protocol fee — standard Solana network fee only) with a deterministic read-only reference key so it automatically appears in the Zero-DB ledger.
+      </p>
+
+      <div class="modal-actions">
+        <a href="${esc(dialUrl)}" target="_blank" rel="noopener noreferrer" class="btn-cobalt" style="text-decoration:none;">Open Live Blink on dial.to ↗</a>
+        <button type="button" class="btn-primary" id="btnWalletSignStamp">Sign Fact-Stamp in Wallet</button>
+        <button type="button" class="btn-secondary" id="btnCopyBlinkUrl">Copy Action URL</button>
+      </div>
+
+      <div class="modal-field" style="padding-top:10px;border-top:1px solid #DDD6C9;">
+        <label for="counterClaimInput">Or File a Signed Counter-Claim (max 80 chars — e.g. vesting wallet disclosure)</label>
+        <input type="text" id="counterClaimInput" class="modal-input mono" maxlength="80" placeholder="e.g., Treasury wallet 4x9K... is locked linear vesting until 2027" />
+        <div class="modal-actions" style="margin-top:6px;">
+          <button type="button" class="btn-secondary" id="btnWalletSignCounter">Sign Counter-Claim in Wallet</button>
+        </div>
+      </div>
+
+      <div id="blinkWalletStatus" class="code-block hidden"></div>
+    `
+  );
+
+  $('btnCopyBlinkUrl')?.addEventListener('click', () => copyText(actionEndpoint, 'Copied Solana Action Blink URL'));
+  $('btnWalletSignStamp')?.addEventListener('click', () => triggerWalletBlinkSign('stamp', ''));
+  $('btnWalletSignCounter')?.addEventListener('click', () => {
+    const note = $('counterClaimInput')?.value?.trim() || '';
+    if (!note) {
+      showToast('Enter a counter-claim note (up to 80 chars) first.');
+      return;
+    }
+    triggerWalletBlinkSign('counter', note);
+  });
+}
+
+async function triggerWalletBlinkSign(mode, note) {
+  const dossier = state.currentDossier;
+  const statusEl = $('blinkWalletStatus');
+  if (!dossier || !statusEl) return;
+
+  const provider = window.solana || window.phantom?.solana || window.solflare;
+  if (!provider || typeof provider.connect !== 'function') {
+    statusEl.classList.remove('hidden');
+    statusEl.textContent =
+      'No browser Solana wallet detected (Phantom / Solflare). Click "Open Live Blink on dial.to ↗" above to inspect & execute the Solana Action directly.';
+    return;
+  }
+
+  try {
+    statusEl.classList.remove('hidden');
+    statusEl.textContent = 'Connecting Solana wallet…';
+    const resp = await provider.connect();
+    const pubkey = resp?.publicKey?.toString?.() || provider.publicKey?.toString?.();
+    if (!pubkey) throw new Error('Wallet public key unavailable.');
+
+    statusEl.textContent = `Preparing unsigned SPL Memo transaction for ${shortAddr(pubkey)}…`;
+    const params = new URLSearchParams({
+      mode,
+      symbol: dossier.token?.symbol || '',
+      verdict: dossier.verdict?.code || '',
+      hds: String(Math.round(Number(dossier.verdict?.hds ?? dossier.metrics?.hds ?? 0))),
+      cor: String(dossier.metrics?.cor ?? 0),
+      hmo: String(dossier.metrics?.hmo ?? 0),
+      slot: String(dossier.solanaAudit?.slot ?? 0),
+      sha: String(dossier.digestSha256 || '').slice(0, 12),
+    });
+    if (mode === 'counter' && note) params.set('note', note);
+
+    const actionRes = await fetch(`/api/actions/stamp/${encodeURIComponent(dossier.mint)}?${params.toString()}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ account: pubkey }),
+    });
+    const actionData = await actionRes.json();
+    if (!actionRes.ok || !actionData.transaction) {
+      throw new Error(actionData?.error || 'Failed to prepare Solana Action transaction.');
+    }
+
+    // Pure-browser base64 decode without external web3 bundle
+    const rawBin = atob(actionData.transaction);
+    const txBytes = new Uint8Array(rawBin.length);
+    for (let i = 0; i < rawBin.length; i++) txBytes[i] = rawBin.charCodeAt(i);
+
+    if (typeof provider.request === 'function') {
+      statusEl.textContent = `${actionData.message}\nRequesting wallet signature…`;
+      const result = await provider.request({
+        method: 'signAndSendTransaction',
+        params: { message: actionData.transaction },
+      });
+      const sig = result?.signature || result;
+      statusEl.textContent = `Signed & broadcast! Signature: ${sig}\nVerify on Solscan: https://solscan.io/tx/${sig}`;
+      showToast('On-chain SPL Memo stamped!');
+    } else {
+      statusEl.textContent = `${actionData.message}\nPrepared ${txBytes.length}-byte unsigned Legacy SPL Memo transaction. Open on dial.to to submit via any Blink-compatible wallet.`;
+    }
+  } catch (err) {
+    statusEl.textContent = `Wallet signing note: ${err?.message || 'Cancelled or unsupported provider method — use dial.to preview link above.'}`;
+  }
+}
+
+function openEmbedModal() {
+  const dossier = state.currentDossier;
+  if (!dossier) return;
+  const mint = dossier.mint;
+  const sym = dossier?.token?.symbol || shortAddr(mint);
+  const origin = window.location.origin.startsWith('http') ? window.location.origin : PUBLIC_BASE_URL;
+  const svgUrl = `${origin}/api/widget/${encodeURIComponent(mint)}.svg`;
+  const embedUrl = `${origin}/embed/${encodeURIComponent(mint)}`;
+
+  const imgSnippet = `<a href="${origin}/?mint=${mint}" target="_blank" rel="noopener"><img src="${svgUrl}" alt="WhoGotPaid $${sym} Forensic Audit" width="480" height="180" /></a>`;
+  const iframeSnippet = `<iframe src="${embedUrl}" width="540" height="270" frameborder="0" style="border:0;max-width:100%;" title="WhoGotPaid $${sym} Audit"></iframe>`;
+
+  openModal(
+    'EMBEDDABLE BROADSHEET WIDGET',
+    `Embed $${sym} Live Forensic Card`,
+    `
+      <div style="background:#FFFFFF;border:1px solid #DDD6C9;padding:12px;text-align:center;">
+        <img src="/api/widget/${encodeURIComponent(mint)}.svg" alt="Live SVG Widget Preview" style="max-width:100%;height:auto;" />
+      </div>
+      <div class="modal-field">
+        <label>Lightweight Live SVG Badge (&lt;img&gt; — Substack, GitHub, Blogs)</label>
+        <div class="code-block">${esc(imgSnippet)}</div>
+        <div class="modal-actions"><button type="button" class="btn-primary" id="btnCopyImgEmbed">Copy &lt;img&gt; Snippet</button></div>
+      </div>
+      <div class="modal-field">
+        <label>Interactive Mini-Dossier (&lt;iframe&gt;)</label>
+        <div class="code-block">${esc(iframeSnippet)}</div>
+        <div class="modal-actions"><button type="button" class="btn-secondary" id="btnCopyIframeEmbed">Copy &lt;iframe&gt; Snippet</button></div>
+      </div>
+    `
+  );
+
+  $('btnCopyImgEmbed')?.addEventListener('click', () => copyText(imgSnippet, 'Copied SVG widget snippet!'));
+  $('btnCopyIframeEmbed')?.addEventListener('click', () => copyText(iframeSnippet, 'Copied iframe embed snippet!'));
+}
+
+// ============================================================================
+// Plot My Wallet & Personal Wallet Paystub Mode
+// ============================================================================
+
+async function runPlotMyWallet(walletAddr) {
+  const dossier = state.currentDossier;
+  if (!dossier) return;
+  const clean = String(walletAddr || '').trim();
+  if (!BASE58_RE.test(clean)) {
+    showToast('Please enter a valid Base58 Solana wallet address (32–44 chars).');
+    return;
+  }
+
+  const resEl = $('plotWalletResult');
+  resEl.classList.remove('hidden');
+  resEl.innerHTML = '<span>Querying wallet cost basis against this token…</span>';
+
+  try {
+    const out = await fetchPlotMyWallet(clean, dossier);
+    state.walletOverlay = out.overlay;
+    resEl.innerHTML = out.summaryHtml;
+    renderExtractionCanyon({
+      containerEl: $('canyonChartContainer'),
+      readoutEl: $('canyonReadout'),
+      dossier,
+      walletOverlay: state.walletOverlay,
+    });
+    if (out.overlay) {
+      showToast('Pinned "YOU BOUGHT HERE" on The Extraction Canyon!');
+    }
+  } catch (err) {
+    resEl.innerHTML = `<span style="color:#C42B2B;">${esc(err?.message || 'Wallet lookup failed')}</span>`;
+  }
+}
+
+async function openWalletPaystub(walletAddr) {
+  const clean = String(walletAddr || '').trim();
+  if (!BASE58_RE.test(clean)) {
+    showToast('Invalid Solana wallet address.');
+    return;
+  }
+  showWalletView();
+  updateUrlState({ wallet: clean });
+  setStatusBanner('');
+
+  try {
+    await renderWalletPaystubView({
+      containerEl: $('walletView'),
+      wallet: clean,
+      onBackToDossier: () => {
+        updateUrlState({ mint: state.currentMint });
+        if (state.currentDossier) showDossierView();
+        else loadDossier(state.currentMint);
+      },
+      onInspectMint: (mint) => {
+        updateUrlState({ mint });
+        loadDossier(mint);
+      },
+      onPlotMint: (mint, w) => {
+        updateUrlState({ mint });
+        loadDossier(mint, { walletToPlot: w });
+      },
+      onUpdateSlot: updateSlotPill,
+    });
+  } catch (err) {
+    setStatusBanner(err?.message || 'Unable to load wallet paystub.', 'error');
+  }
+}
+
+// ============================================================================
+// Unified Omnibox Handler (Auto-detects Flagship Symbol vs Mint vs Wallet)
+// ============================================================================
+
+async function handleOmniboxSubmit(rawInput) {
+  const clean = String(rawInput || '').trim();
+  if (!clean) return;
+
+  // Explicit wallet prefix support: "w:<addr>" or "wallet:<addr>"
+  if (/^(w|wallet):/i.test(clean)) {
+    const addr = clean.replace(/^(w|wallet):/i, '').trim();
+    return openWalletPaystub(addr);
+  }
+
+  // Flagship ticker match ($TRUMP, WIF, etc.)
+  const symClean = clean.replace(/^\$/, '').toUpperCase();
+  const flagship = FLAGSHIPS.find((f) => f.symbol === symClean);
+  if (flagship) {
+    updateUrlState({ mint: flagship.mint });
+    return loadDossier(flagship.mint);
+  }
+
+  if (!BASE58_RE.test(clean)) {
+    setStatusBanner('Enter a flagship ticker ($TRUMP, $WIF, $JUP...) or a valid Base58 Solana Mint / Wallet address.', 'error');
+    return;
+  }
+
+  // Probe as Token Mint first; if RPC confirms it is not a token mint (e.g. System EOA wallet), auto-route to Wallet Paystub!
+  setStatusBanner('Detecting Solana Mint vs. Personal Wallet…', 'loading');
+  try {
+    const res = await fetch(`/api/dossier/${encodeURIComponent(clean)}`);
+    const data = await res.json();
+    const dossier = data?.dossier || data;
+    const isLikelyWallet =
+      !res.ok ||
+      (dossier?.solanaAudit?.program === 'unknown' &&
+        Number(dossier?.token?.priceUsd || 0) <= 0 &&
+        (!Array.isArray(dossier?.paystub?.topWinners) || dossier.paystub.topWinners.length === 0));
+
+    if (isLikelyWallet) {
+      return openWalletPaystub(clean);
+    }
+
+    state.currentDossier = dossier;
+    state.currentMint = dossier.mint || clean;
+    state.walletOverlay = null;
+    showDossierView();
+    setStatusBanner('');
+    updateUrlState({ mint: state.currentMint });
+    renderDossier(dossier);
+  } catch {
+    return openWalletPaystub(clean);
+  }
+}
+
+// ============================================================================
+// Event Wiring & Bootstrap
+// ============================================================================
+
+function bindEvents() {
+  $('brandHomeLink')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    updateUrlState({ mint: FLAGSHIPS[0].mint });
+    loadDossier(FLAGSHIPS[0].mint);
+  });
+
+  $('omniboxForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    handleOmniboxSubmit($('omniboxInput')?.value);
+  });
+
+  // Global citation chip click delegation
+  document.addEventListener('click', (e) => {
+    const chip = e.target.closest?.('[data-cite-index]');
+    if (chip) {
+      const idx = Number(chip.getAttribute('data-cite-index'));
+      if (Number.isFinite(idx)) openFactCheckDrawer(idx);
+    }
+  });
+
+  // Action bar
+  $('btnExportPng')?.addEventListener('click', handleExportPngModal);
+  $('btnShareX')?.addEventListener('click', () => shareToXWithCard(null));
+  $('btnPublishPermalink')?.addEventListener('click', handlePublishPermalink);
+  $('btnStampBlink')?.addEventListener('click', openBlinkModal);
+  $('btnEmbedWidget')?.addEventListener('click', openEmbedModal);
+  $('btnInspectSources')?.addEventListener('click', () => openFactCheckDrawer());
+
+  $('btnTogglePlotWallet')?.addEventListener('click', () => {
+    const tray = $('plotWalletTray');
+    if (!tray) return;
+    tray.classList.toggle('hidden');
+    if (!tray.classList.contains('hidden')) {
+      $('plotWalletInput')?.focus();
+    }
+  });
+
+  $('plotWalletForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    runPlotMyWallet($('plotWalletInput')?.value);
+  });
+
+  $('plotWalletOpenFull')?.addEventListener('click', () => {
+    const w = $('plotWalletInput')?.value?.trim();
+    if (w) openWalletPaystub(w);
+    else showToast('Paste a Solana wallet address first.');
+  });
+
+  $('plotWalletClear')?.addEventListener('click', () => {
+    state.walletOverlay = null;
+    const inp = $('plotWalletInput');
+    if (inp) inp.value = '';
+    $('plotWalletResult')?.classList.add('hidden');
+    if (state.currentDossier) {
+      renderExtractionCanyon({
+        containerEl: $('canyonChartContainer'),
+        readoutEl: $('canyonReadout'),
+        dossier: state.currentDossier,
+        walletOverlay: null,
+      });
+    }
+  });
+
+  // Drawer & Modal close controls
+  $('btnCloseDrawer')?.addEventListener('click', closeFactCheckDrawer);
+  $('drawerBackdrop')?.addEventListener('click', closeFactCheckDrawer);
+  $('btnCloseModal')?.addEventListener('click', closeModal);
+  $('modalBackdrop')?.addEventListener('click', (e) => {
+    if (e.target === $('modalBackdrop')) closeModal();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeModal();
+      closeFactCheckDrawer();
+    }
+  });
+
+  window.addEventListener('popstate', () => {
+    bootstrapFromLocation();
+  });
+}
+
+function bootstrapFromLocation() {
+  const path = window.location.pathname || '/';
+  const params = new URLSearchParams(window.location.search);
+
+  const embedMeta = getMeta('wgp-embed-mode');
+  if (embedMeta === '1' || path.startsWith('/embed/')) {
+    document.body.classList.add('embed-mode');
+  }
+
+  const walletMatch = path.match(/^\/w\/([1-9A-HJ-NP-Za-km-z]{32,44})$/);
+  const initialWallet = params.get('wallet') || getMeta('wgp-initial-wallet') || (walletMatch ? walletMatch[1] : '');
+  if (initialWallet && BASE58_RE.test(initialWallet)) {
+    openWalletPaystub(initialWallet);
+    return;
+  }
+
+  const initialMint = params.get('mint') || getMeta('wgp-initial-mint') || FLAGSHIPS[0].mint;
+  loadDossier(initialMint);
+}
+
+renderFlagshipRail();
+bindEvents();
+bootstrapFromLocation();
