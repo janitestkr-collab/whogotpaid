@@ -303,8 +303,8 @@ export async function renderWalletPaystubView({
     <section class="hero-lead">
       <div class="hero-eyebrow">
         <div class="token-identity">
-          <span class="exhibit-kicker">PERSONAL WALLET PAYSTUB</span>
-          <span class="eyebrow-sep">·</span>
+          <span class="exhibit-kicker">Personal wallet paystub</span>
+          <span class="eyebrow-sep" aria-hidden="true"></span>
           <span class="mono" style="font-size:0.86rem;font-weight:600;">${esc(wallet)}</span>
         </div>
       </div>

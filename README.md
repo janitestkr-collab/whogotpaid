@@ -1,15 +1,23 @@
 # WhoGotPaid — The Solana Harvest & Cost-Basis Broadsheet
 
-**Live Application:** [https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev](https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev)  
-**Demo Video (2:28, 1080p):** [Watch on YouTube](https://youtu.be/r9H4VixkbOs) · [MP4 Mirror (`v1.0.0`)](https://github.com/janitestkr-collab/whogotpaid/releases/download/v1.0.0/demo-whogotpaid.mp4)  
-**Solana Actions Blink:** [Preview on dial.to (`$TRUMP`)](https://dial.to/?action=solana-action:https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/api/actions/stamp/6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN)  
-**Data Attribution:** [Data provided by CoinGecko](https://www.coingecko.com/en/api)
+[![License: MIT](https://img.shields.io/badge/License-MIT-141413.svg)](https://opensource.org/licenses/MIT)
+
+- **Live Application:** [https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev](https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev)
+- **Demo Video (2:28, 1080p):** [Watch on YouTube](https://youtu.be/r9H4VixkbOs) · [MP4 Mirror (`v1.0.0`)](https://github.com/janitestkr-collab/whogotpaid/releases/download/v1.0.0/demo-whogotpaid.mp4)
+- **Solana Actions Blink:** [Preview on dial.to (`$TRUMP`)](https://dial.to/?action=solana-action:https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/api/actions/stamp/6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN)
+- **Data Attribution:** [Data provided by CoinGecko](https://www.coingecko.com/en/api)
 
 > *"Everyone stares at holder counts. Nobody checks who already got paid."*
 
 **WhoGotPaid** is a zero-dependency, interactive Solana forensic data-journalism studio styled as a warm archival financial broadsheet (`#FBF8F3`). Paste **any Solana token mint** or **personal Solana wallet address** and within 5 seconds audit whether surging holder counts reflect genuine conviction—or whether early top-trader winners already cashed out into retail inflows while remaining whales sit on risk-free house money.
 
 Every figure is deterministic, citation-backed (`[1]`–`[6]`), and exportable as a **2× Retina 1200×630 PNG Evidence Card**, a **verifiable `/r/:slug` OG permalink**, an **embeddable live SVG widget**, or an **on-chain Solana Actions v2.1.3 Blink Fact-Stamp / Counter-Claim**.
+
+---
+
+## Architecture
+
+![Architecture](docs/architecture.svg)
 
 ---
 
