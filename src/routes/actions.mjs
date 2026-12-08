@@ -8,10 +8,12 @@ import {
   SOLANA_CONSTANTS,
   FLAGSHIP_BY_MINT,
   FLAGSHIP_BY_SYMBOL,
+  KNOWN_SOLANA_TICKERS,
   VERDICTS,
   InputValidationError,
   assertValidSolanaAddress,
   isValidSolanaAddress,
+  safeDecodeParam,
   shortAddress,
   computeSha256Hex,
 } from '../contracts/dossier-schema.mjs';
@@ -93,12 +95,17 @@ async function loadComputedDossierSafe(request, env, mint) {
 }
 
 function resolveMintParam(rawMintOrSymbol) {
-  const clean = decodeURIComponent(String(rawMintOrSymbol || '')).trim();
+  const clean = safeDecodeParam(rawMintOrSymbol).trim();
   if (!clean) {
     throw new InputValidationError('Missing Solana mint or flagship symbol.');
   }
-  const bySymbol = FLAGSHIP_BY_SYMBOL[clean.toUpperCase()];
+  const upper = clean.replace(/^\$/, '').toUpperCase();
+  const bySymbol = FLAGSHIP_BY_SYMBOL[upper];
   if (bySymbol) return { mint: bySymbol.mint, flagship: bySymbol };
+  if (KNOWN_SOLANA_TICKERS[upper]) {
+    const mint = KNOWN_SOLANA_TICKERS[upper];
+    return { mint, flagship: FLAGSHIP_BY_MINT[mint] || null };
+  }
   if (isValidSolanaAddress(clean)) {
     return { mint: clean, flagship: FLAGSHIP_BY_MINT[clean] || null };
   }

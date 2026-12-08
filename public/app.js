@@ -29,6 +29,26 @@ const FLAGSHIPS = [
   { symbol: 'JUP', name: 'Jupiter', mint: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN' },
 ];
 
+const KNOWN_TICKERS = {
+  SOL: 'So11111111111111111111111111111111111111112',
+  WSOL: 'So11111111111111111111111111111111111111112',
+  BONK: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+  PYUSD: '2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo',
+  USDC: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+  USDT: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
+  RAY: '4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R',
+  DRIFT: 'DriFtupJYLTosbwoN8koMbEYSx54aFAVLddWsbksjwg7',
+  JTO: 'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL',
+  POPCAT: '7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr',
+  MEW: 'MEW1gQWJ3nEXg2qgERiKu7FAFj79PHvQVREQUzScPP5',
+  BOME: 'ukHH6c7mMyiWCf1b9pnWe25TSpkDDt3H5pQZgZ74J82',
+  ORCA: 'orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE',
+  NVDAX: 'Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh',
+  TSLAX: 'XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB',
+  GLDX: 'Xsv9hRk1z5ystj9MhnA7Lq4vjSsLwzL2nxrwmwtD3re',
+  AAPLX: 'XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp',
+};
+
 const state = {
   currentMint: FLAGSHIPS[0].mint,
   currentDossier: null,
@@ -166,9 +186,15 @@ function showWalletView() {
 function updateUrlState({ mint = null, wallet = null } = {}) {
   try {
     if (wallet) {
-      window.history.pushState({ wallet }, '', `/w/${encodeURIComponent(wallet)}`);
+      const target = `/w/${encodeURIComponent(wallet)}`;
+      if (window.location.pathname !== target) {
+        window.history.pushState({ wallet }, '', target);
+      }
     } else if (mint) {
-      window.history.pushState({ mint }, '', `/?mint=${encodeURIComponent(mint)}`);
+      const target = `/t/${encodeURIComponent(mint)}`;
+      if (window.location.pathname !== target) {
+        window.history.pushState({ mint }, '', target);
+      }
     }
   } catch {
     // Ignore history API restrictions in sandboxed iframes
@@ -220,6 +246,7 @@ async function loadDossier(mintOrSymbol, { walletToPlot = null } = {}) {
     }
     return dossier;
   } catch (err) {
+    if (reqSeq !== state.navSeq) return null;
     if (submitBtn) {
       submitBtn.textContent = 'Audit';
       submitBtn.disabled = false;
@@ -1282,7 +1309,7 @@ async function runPlotMyWallet(walletAddr) {
   }
 }
 
-async function openWalletPaystub(walletAddr) {
+async function openWalletPaystub(walletAddr, { skipPushState = false } = {}) {
   const clean = String(walletAddr || '').trim();
   if (!BASE58_RE.test(clean)) {
     showToast('Invalid Solana wallet address.');
@@ -1290,7 +1317,7 @@ async function openWalletPaystub(walletAddr) {
   }
   const reqSeq = ++state.navSeq;
   showWalletView();
-  updateUrlState({ wallet: clean });
+  if (!skipPushState) updateUrlState({ wallet: clean });
   setStatusBanner('');
 
   try {
@@ -1333,16 +1360,21 @@ async function handleOmniboxSubmit(rawInput) {
     return openWalletPaystub(addr);
   }
 
-  // Flagship ticker match ($TRUMP, WIF, etc.)
+  // Flagship or well-known Solana ticker match ($TRUMP, SOL, BONK, PYUSD, WIF, JUP, etc.)
   const symClean = clean.replace(/^\$/, '').toUpperCase();
   const flagship = FLAGSHIPS.find((f) => f.symbol === symClean);
   if (flagship) {
     updateUrlState({ mint: flagship.mint });
     return loadDossier(flagship.mint);
   }
+  if (KNOWN_TICKERS[symClean]) {
+    const knownMint = KNOWN_TICKERS[symClean];
+    updateUrlState({ mint: knownMint });
+    return loadDossier(knownMint);
+  }
 
   if (!BASE58_RE.test(clean)) {
-    setStatusBanner('Enter a flagship ticker ($TRUMP, $WIF, $JUP...) or a valid Base58 Solana Mint / Wallet address.', 'error');
+    setStatusBanner('Enter a Solana ticker ($TRUMP, $SOL, $BONK, $PYUSD, $WIF, $JUP...) or a valid Base58 Mint / Wallet address.', 'error');
     return;
   }
 
@@ -1462,11 +1494,11 @@ function bindEvents() {
   });
 
   window.addEventListener('popstate', () => {
-    bootstrapFromLocation();
+    bootstrapFromLocation({ fromPopstate: true });
   });
 }
 
-function bootstrapFromLocation() {
+function bootstrapFromLocation({ fromPopstate = false } = {}) {
   const path = window.location.pathname || '/';
   const params = new URLSearchParams(window.location.search);
 
@@ -1476,13 +1508,18 @@ function bootstrapFromLocation() {
   }
 
   const walletMatch = path.match(/^\/w\/([1-9A-HJ-NP-Za-km-z]{32,44})$/);
-  const initialWallet = params.get('wallet') || getMeta('wgp-initial-wallet') || (walletMatch ? walletMatch[1] : '');
+  const tokenMatch = path.match(/^\/t\/([1-9A-HJ-NP-Za-km-z]{32,44})$/);
+
+  const urlWallet = walletMatch ? walletMatch[1] : params.get('wallet');
+  const urlMint = tokenMatch ? tokenMatch[1] : params.get('mint');
+
+  const initialWallet = urlWallet || (!fromPopstate && !urlMint ? getMeta('wgp-initial-wallet') : '');
   if (initialWallet && BASE58_RE.test(initialWallet)) {
-    openWalletPaystub(initialWallet);
+    openWalletPaystub(initialWallet, { skipPushState: true });
     return;
   }
 
-  const initialMint = params.get('mint') || getMeta('wgp-initial-mint') || FLAGSHIPS[0].mint;
+  const initialMint = urlMint || (!fromPopstate ? getMeta('wgp-initial-mint') : '') || FLAGSHIPS[0].mint;
   loadDossier(initialMint);
 }
 

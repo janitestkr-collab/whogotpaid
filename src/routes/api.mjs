@@ -9,9 +9,11 @@ import {
   BUDGET_LIMITS,
   FLAGSHIP_BY_MINT,
   FLAGSHIP_BY_SYMBOL,
+  KNOWN_SOLANA_TICKERS,
   InputValidationError,
   assertValidSolanaAddress,
   isValidSolanaAddress,
+  safeDecodeParam,
   computeSha256Hex,
 } from '../contracts/dossier-schema.mjs';
 import {
@@ -57,12 +59,14 @@ function resolveBaseUrl(request, env) {
 }
 
 function resolveMintOrSymbol(raw) {
-  const clean = decodeURIComponent(String(raw || '')).trim();
+  const clean = safeDecodeParam(raw).trim();
   if (!clean) {
     throw new InputValidationError('Missing Solana mint address or flagship symbol.');
   }
-  const flagship = FLAGSHIP_BY_SYMBOL[clean.toUpperCase()];
+  const upper = clean.replace(/^\$/, '').toUpperCase();
+  const flagship = FLAGSHIP_BY_SYMBOL[upper];
   if (flagship) return flagship.mint;
+  if (KNOWN_SOLANA_TICKERS[upper]) return KNOWN_SOLANA_TICKERS[upper];
   return assertValidSolanaAddress(clean, 'mint');
 }
 
@@ -237,7 +241,7 @@ export async function handleDossier(request, env, ctx, rawMintOrSymbol) {
 }
 
 export async function handlePedigree(request, env, ctx, rawWallet) {
-  const wallet = assertValidSolanaAddress(decodeURIComponent(String(rawWallet || '')), 'wallet');
+  const wallet = assertValidSolanaAddress(safeDecodeParam(rawWallet), 'wallet');
   const url = new URL(request.url);
   const bypassCache = url.searchParams.get('fresh') === '1' || url.searchParams.get('refresh') === '1';
 
@@ -270,7 +274,7 @@ export async function handlePedigree(request, env, ctx, rawWallet) {
 }
 
 export async function handleWallet(request, env, rawWallet) {
-  const wallet = assertValidSolanaAddress(decodeURIComponent(String(rawWallet || '')), 'wallet');
+  const wallet = assertValidSolanaAddress(safeDecodeParam(rawWallet), 'wallet');
   const url = new URL(request.url);
   const rawMint = url.searchParams.get('mint');
   const mint = rawMint ? resolveMintOrSymbol(rawMint) : null;

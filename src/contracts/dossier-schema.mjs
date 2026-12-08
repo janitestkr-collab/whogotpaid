@@ -25,6 +25,7 @@ export const API_ROUTES = Object.freeze({
   ACTIONS_JSON: '/actions.json',
   ACTION_STAMP_PREFIX: '/api/actions/stamp/',
   PERMALINK_PREFIX: '/r/',
+  TOKEN_PAGE_PREFIX: '/t/',
   OG_IMAGE_PREFIX: '/og/',
   EMBED_PREFIX: '/embed/',
   WALLET_PAGE_PREFIX: '/w/',
@@ -351,4 +352,33 @@ export async function computeSha256Hex(input) {
  *   attribution: { text, url, customMetricDisclaimer }
  * }
  */
+export const KNOWN_SOLANA_TICKERS = Object.freeze({
+  SOL: 'So11111111111111111111111111111111111111112',
+  WSOL: 'So11111111111111111111111111111111111111112',
+  BONK: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+  PYUSD: '2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo',
+  USDC: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+  USDT: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
+  RAY: '4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R',
+  DRIFT: 'DriFtupJYLTosbwoN8koMbEYSx54aFAVLddWsbksjwg7',
+  JTO: 'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL',
+  POPCAT: '7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr',
+  PENGU: '2zMMhcVQEXDtdECLnfKX75A13e8G5W5N7w1dJ4vBpump',
+  MEW: 'MEW1gQWJ3nEXg2qgERiKu7FAFj79PHvQVREQUzScPP5',
+  BOME: 'ukHH6c7mMyiWCf1b9pnWe25TSpkDDt3H5pQZgZ74J82',
+  ORCA: 'orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE',
+  NVDAX: 'Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh',
+  TSLAX: 'XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB',
+  GLDX: 'Xsv9hRk1z5ystj9MhnA7Lq4vjSsLwzL2nxrwmwtD3re',
+  AAPLX: 'XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp',
+});
+
+export function safeDecodeParam(raw) {
+  try {
+    return decodeURIComponent(String(raw ?? ''));
+  } catch {
+    throw new InputValidationError('Malformed URL-encoded parameter.', 'INVALID_PARAM', 400);
+  }
+}
+
 export const DOSSIER_SCHEMA_VERSION = '1.0';

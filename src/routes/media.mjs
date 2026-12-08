@@ -7,9 +7,11 @@ import {
   BUDGET_LIMITS,
   FLAGSHIP_BY_MINT,
   FLAGSHIP_BY_SYMBOL,
+  KNOWN_SOLANA_TICKERS,
   VERDICTS,
   InputValidationError,
   isValidSolanaAddress,
+  safeDecodeParam,
   shortAddress,
 } from '../contracts/dossier-schema.mjs';
 import { base64ToBytes } from '../solana/memo-tx.mjs';
@@ -314,17 +316,43 @@ async function injectMetaIntoHtml(baseResponse, metaOpts) {
 }
 
 function resolveMintOrFlagship(raw) {
-  const clean = decodeURIComponent(String(raw || '')).replace(/\.svg$/i, '').trim();
-  const bySym = FLAGSHIP_BY_SYMBOL[clean.toUpperCase()];
+  const clean = safeDecodeParam(raw).replace(/\.svg$/i, '').trim();
+  const upper = clean.replace(/^\$/, '').toUpperCase();
+  const bySym = FLAGSHIP_BY_SYMBOL[upper];
   if (bySym) return { mint: bySym.mint, flagship: bySym };
+  if (KNOWN_SOLANA_TICKERS[upper]) {
+    const mint = KNOWN_SOLANA_TICKERS[upper];
+    return { mint, flagship: FLAGSHIP_BY_MINT[mint] || null };
+  }
   if (isValidSolanaAddress(clean)) {
     return { mint: clean, flagship: FLAGSHIP_BY_MINT[clean] || null };
   }
   return { mint: '', flagship: null };
 }
 
+export async function handleTokenPage(request, env, rawMintOrSymbol) {
+  const { mint, flagship } = resolveMintOrFlagship(rawMintOrSymbol);
+  if (!mint) {
+    throw new InputValidationError('Invalid Solana token mint or ticker symbol.');
+  }
+  const baseUrl = resolveBaseUrl(request, env);
+  const summarySource = await loadComputedDossierSafe(request, env, mint);
+  const info = normalizeSummaryForMedia(mint, summarySource, flagship);
+  const title = `WhoGotPaid — $${info.symbol}: ${info.verdict.label} (HDS ${info.hds}/100)`;
+  const description = `${info.headline} COR ${info.corPct}% · HMO ${info.hmoPct}%. ${APP_META.attributionText}.`;
+  const baseRes = await fetchIndexHtmlResponse(request, env);
+
+  return injectMetaIntoHtml(baseRes, {
+    title,
+    description,
+    ogImage: `${baseUrl}/og/static-fallback.png`,
+    url: `${baseUrl}/t/${mint}`,
+    initialMint: mint,
+  });
+}
+
 export async function handlePermalinkPage(request, env, rawSlug) {
-  const slug = decodeURIComponent(String(rawSlug || '')).trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  const slug = safeDecodeParam(rawSlug).trim().replace(/[^a-zA-Z0-9_-]/g, '');
   const baseUrl = resolveBaseUrl(request, env);
   const kvSnap = slug ? await loadKvPublishedSnapshotSafe(env, slug) : null;
 
@@ -366,7 +394,7 @@ export async function handlePermalinkPage(request, env, rawSlug) {
 }
 
 export async function handleWalletPage(request, env, rawWallet) {
-  const wallet = decodeURIComponent(String(rawWallet || '')).trim();
+  const wallet = safeDecodeParam(rawWallet).trim();
   if (!isValidSolanaAddress(wallet)) {
     throw new InputValidationError('Invalid Solana wallet address.');
   }
@@ -386,7 +414,7 @@ export async function handleWalletPage(request, env, rawWallet) {
 }
 
 export async function handleOgImage(request, env, rawSlug) {
-  const cleanFile = decodeURIComponent(String(rawSlug || '')).trim();
+  const cleanFile = safeDecodeParam(rawSlug).trim();
   const slug = cleanFile.replace(/\.png$/i, '');
 
   if (slug.startsWith('static-') && env?.ASSETS && typeof env.ASSETS.fetch === 'function') {

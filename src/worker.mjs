@@ -19,11 +19,30 @@ import {
 } from './routes/api.mjs';
 import {
   handlePermalinkPage,
+  handleTokenPage,
   handleWalletPage,
   handleOgImage,
   handleWidgetSvg,
   handleEmbedPage,
 } from './routes/media.mjs';
+
+const SECURITY_HEADERS = Object.freeze({
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+});
+
+function withSecurityHeaders(response) {
+  if (!response) return response;
+  const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+    if (!headers.has(k)) headers.set(k, v);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
 
 function errorJson(message, code, status, extraHeaders = {}) {
   return new Response(JSON.stringify({ error: message, code }), {
@@ -50,99 +69,120 @@ function handleApiPreflight() {
 export async function routeRequest(request, env = {}, ctx = null) {
   const url = new URL(request.url);
   const pathname = url.pathname;
-  const method = request.method.toUpperCase();
+  const rawMethod = request.method.toUpperCase();
+  const isHead = rawMethod === 'HEAD';
+  const method = isHead ? 'GET' : rawMethod;
+  const effRequest = isHead
+    ? new Request(request.url, { method: 'GET', headers: request.headers })
+    : request;
   const isActionRoute =
     pathname === API_ROUTES.ACTIONS_JSON || pathname.startsWith(API_ROUTES.ACTION_STAMP_PREFIX);
 
+  const finalize = (res) => {
+    const secured = withSecurityHeaders(res);
+    if (!isHead || !secured) return secured;
+    return new Response(null, {
+      status: secured.status,
+      statusText: secured.statusText,
+      headers: secured.headers,
+    });
+  };
+
   try {
     // 0. Prevent 404 console/network noise on direct browser /favicon.ico probes
-    if (pathname === '/favicon.ico' && (method === 'GET' || method === 'HEAD')) {
-      return new Response(null, {
-        status: 204,
-        headers: { 'Cache-Control': 'public, max-age=86400' },
-      });
+    if (pathname === '/favicon.ico' && method === 'GET') {
+      return finalize(
+        new Response(null, {
+          status: 204,
+          headers: { 'Cache-Control': 'public, max-age=86400' },
+        })
+      );
     }
 
     // 1. Solana Actions v2.1.3 Blink routes
     if (pathname === API_ROUTES.ACTIONS_JSON) {
-      return handleActionsJson(request, env);
+      return finalize(handleActionsJson(effRequest, env));
     }
     if (pathname.startsWith(API_ROUTES.ACTION_STAMP_PREFIX)) {
       const mintParam = pathname.slice(API_ROUTES.ACTION_STAMP_PREFIX.length).replace(/\/+$/, '');
-      return await handleStampAction(request, env, mintParam);
+      return finalize(await handleStampAction(effRequest, env, mintParam));
     }
 
     // 2. API CORS preflight
-    if (method === 'OPTIONS' && pathname.startsWith('/api/')) {
-      return handleApiPreflight();
+    if (rawMethod === 'OPTIONS' && pathname.startsWith('/api/')) {
+      return finalize(handleApiPreflight());
     }
 
     // 3. Core JSON & SVG API routes
     if (pathname === API_ROUTES.HEALTH && method === 'GET') {
-      return handleHealth(request, env);
+      return finalize(handleHealth(effRequest, env));
     }
     if (pathname === API_ROUTES.FLAGSHIPS && method === 'GET') {
-      return handleFlagships(request, env);
+      return finalize(handleFlagships(effRequest, env));
     }
     if (pathname.startsWith(API_ROUTES.DOSSIER_PREFIX) && method === 'GET') {
       const mintParam = pathname.slice(API_ROUTES.DOSSIER_PREFIX.length).replace(/\/+$/, '');
-      return await handleDossier(request, env, ctx, mintParam);
+      return finalize(await handleDossier(effRequest, env, ctx, mintParam));
     }
     if (pathname.startsWith(API_ROUTES.PEDIGREE_PREFIX) && method === 'GET') {
       const walletParam = pathname.slice(API_ROUTES.PEDIGREE_PREFIX.length).replace(/\/+$/, '');
-      return await handlePedigree(request, env, ctx, walletParam);
+      return finalize(await handlePedigree(effRequest, env, ctx, walletParam));
     }
     if (pathname.startsWith(API_ROUTES.WALLET_PREFIX) && method === 'GET') {
       const walletParam = pathname.slice(API_ROUTES.WALLET_PREFIX.length).replace(/\/+$/, '');
-      return await handleWallet(request, env, walletParam);
+      return finalize(await handleWallet(effRequest, env, walletParam));
     }
-    if (pathname === API_ROUTES.PUBLISH && method === 'POST') {
-      return await handlePublish(request, env);
+    if (pathname === API_ROUTES.PUBLISH && rawMethod === 'POST') {
+      return finalize(await handlePublish(request, env));
     }
     if (pathname.startsWith(API_ROUTES.WIDGET_PREFIX) && method === 'GET') {
       const mintSvgParam = pathname.slice(API_ROUTES.WIDGET_PREFIX.length).replace(/\/+$/, '');
       if (!mintSvgParam.endsWith('.svg')) {
-        return errorJson('Widget route requires .svg extension.', 'NOT_FOUND', 404);
+        return finalize(errorJson('Widget route requires .svg extension.', 'NOT_FOUND', 404));
       }
-      return await handleWidgetSvg(request, env, mintSvgParam.slice(0, -4));
+      return finalize(await handleWidgetSvg(effRequest, env, mintSvgParam.slice(0, -4)));
     }
 
     // Unknown /api/* route -> 404 JSON
     if (pathname.startsWith('/api/')) {
-      return errorJson('API endpoint not found.', 'NOT_FOUND', 404);
+      return finalize(errorJson('API endpoint not found.', 'NOT_FOUND', 404));
     }
 
-    // 4. Dynamic Media, Permalink, Wallet & Embed pages
+    // 4. Dynamic Media, Token, Permalink, Wallet & Embed pages
+    if (pathname.startsWith(API_ROUTES.TOKEN_PAGE_PREFIX) && method === 'GET') {
+      const mint = pathname.slice(API_ROUTES.TOKEN_PAGE_PREFIX.length).replace(/\/+$/, '');
+      if (mint) return finalize(await handleTokenPage(effRequest, env, mint));
+    }
     if (pathname.startsWith(API_ROUTES.PERMALINK_PREFIX) && method === 'GET') {
       const slug = pathname.slice(API_ROUTES.PERMALINK_PREFIX.length).replace(/\/+$/, '');
-      if (slug) return await handlePermalinkPage(request, env, slug);
+      if (slug) return finalize(await handlePermalinkPage(effRequest, env, slug));
     }
     if (pathname.startsWith(API_ROUTES.WALLET_PAGE_PREFIX) && method === 'GET') {
       const wallet = pathname.slice(API_ROUTES.WALLET_PAGE_PREFIX.length).replace(/\/+$/, '');
-      if (wallet) return await handleWalletPage(request, env, wallet);
+      if (wallet) return finalize(await handleWalletPage(effRequest, env, wallet));
     }
     if (pathname.startsWith(API_ROUTES.OG_IMAGE_PREFIX) && method === 'GET') {
       const file = pathname.slice(API_ROUTES.OG_IMAGE_PREFIX.length).replace(/\/+$/, '');
       if (file.endsWith('.png')) {
-        return await handleOgImage(request, env, file);
+        return finalize(await handleOgImage(effRequest, env, file));
       }
     }
     if (pathname.startsWith(API_ROUTES.EMBED_PREFIX) && method === 'GET') {
       const mintParam = pathname.slice(API_ROUTES.EMBED_PREFIX.length).replace(/\/+$/, '');
-      if (mintParam) return await handleEmbedPage(request, env, mintParam);
+      if (mintParam) return finalize(await handleEmbedPage(effRequest, env, mintParam));
     }
 
     // 5. Static asset fallback (/ -> index.html, CSS/JS/static OG images)
     if (env?.ASSETS && typeof env.ASSETS.fetch === 'function') {
-      return await env.ASSETS.fetch(request);
+      return finalize(await env.ASSETS.fetch(effRequest));
     }
-    return errorJson('Resource not found.', 'NOT_FOUND', 404);
+    return finalize(errorJson('Resource not found.', 'NOT_FOUND', 404));
   } catch (err) {
     const extra = isActionRoute ? ACTIONS_CORS_HEADERS : {};
     if (err instanceof InputValidationError) {
-      return errorJson(err.message, err.code || 'INVALID_INPUT', err.status || 400, extra);
+      return finalize(errorJson(err.message, err.code || 'INVALID_INPUT', err.status || 400, extra));
     }
-    return errorJson('Internal server error.', 'INTERNAL_ERROR', 500, extra);
+    return finalize(errorJson('Internal server error.', 'INTERNAL_ERROR', 500, extra));
   }
 }
 
