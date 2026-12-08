@@ -1,7 +1,7 @@
 # WhoGotPaid — The Solana Harvest & Cost-Basis Broadsheet
 
 **Live Application:** [https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev](https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev)  
-**Demo Video (`v1.0.0` MP4 Release):** [Watch / Download `demo-whogotpaid.mp4`](https://github.com/janitestkr-collab/whogotpaid/releases/tag/v1.0.0)  
+**Demo Video (2:28, 1080p):** [Watch on YouTube](https://youtu.be/r9H4VixkbOs) · [MP4 Mirror (`v1.0.0`)](https://github.com/janitestkr-collab/whogotpaid/releases/download/v1.0.0/demo-whogotpaid.mp4)  
 **Solana Actions Blink:** [Preview on dial.to (`$TRUMP`)](https://dial.to/?action=solana-action:https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/api/actions/stamp/6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN)  
 **Data Attribution:** [Data provided by CoinGecko](https://www.coingecko.com/en/api)
 
