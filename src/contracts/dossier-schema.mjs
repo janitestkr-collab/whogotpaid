@@ -55,7 +55,7 @@ export const VERDICTS = Object.freeze({
     bg: '#FCEAEA',
     border: '#E8B3B3',
     archetypeSlug: 'crowd-harvested',
-    summary: 'Top winners cashed out into surging retail inflows.',
+    summary: 'The cash-out ratio was high as the holder count rose.',
   }),
   [VERDICT_CODES.HOUSE_MONEY_OVERHANG]: Object.freeze({
     code: VERDICT_CODES.HOUSE_MONEY_OVERHANG,
@@ -65,7 +65,7 @@ export const VERDICTS = Object.freeze({
     bg: '#FDF3E7',
     border: '#E9CFA8',
     archetypeSlug: 'house-money-overhang',
-    summary: 'Remaining top holders already pulled principal and sit on risk-free inventory.',
+    summary: 'Realized gains covered much of the remaining purchase cost.',
   }),
   [VERDICT_CODES.SILENT_DISTRIBUTION]: Object.freeze({
     code: VERDICT_CODES.SILENT_DISTRIBUTION,
@@ -85,7 +85,7 @@ export const VERDICTS = Object.freeze({
     bg: '#FDF3E7',
     border: '#E9CFA8',
     archetypeSlug: 'underwater-standoff',
-    summary: 'Majority of top human whales sit below average buy price, forming breakeven sell walls.',
+    summary: 'Much of the value in the sample was below its purchase price.',
   }),
   [VERDICT_CODES.CONVICTION_ACCUMULATION]: Object.freeze({
     code: VERDICT_CODES.CONVICTION_ACCUMULATION,
@@ -117,7 +117,7 @@ export const FLAGSHIPS = Object.freeze([
     decimals: 6,
     launchEra: '2025-01',
     category: 'Political Mega-Launch',
-    tagline: 'Peak retail frenzy vs. early sniper harvest',
+    tagline: 'High cash-outs and rising holder counts',
   }),
   Object.freeze({
     symbol: 'FARTCOIN',

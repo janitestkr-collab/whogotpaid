@@ -785,7 +785,7 @@ export function computeForensicMetrics({
     dataTier === DATA_TIERS.ANALYST
       ? 'CoinGecko Analyst API'
       : dataTier === DATA_TIERS.SNAPSHOT_VERIFIED
-        ? 'CoinGecko Verified Snapshot + Live GeckoTerminal'
+        ? 'Illustrative case • synthetic wallets'
         : 'GeckoTerminal Public API';
   const cohortSummary = `${capTableMeta.auditedDexWhales} DEX cost-basis whales audited (${capTableMeta.fromTopHolders} top_holders + ${capTableMeta.fromTopTraders} retained winners) · ${capTableMeta.cexTransferVaultsExcluded} CEX/transfer vaults excluded`;
 
@@ -795,7 +795,7 @@ export function computeForensicMetrics({
       index: 1,
       metricKey: 'cor',
       label: 'Top-Trader Cash-Out Ratio (COR) & Realized Profit',
-      displayValue: `${Math.round(metrics.cor * 100)}% cashed out (${formatUsdShort(metrics.top20RealizedUsd)})`,
+      displayValue: `${Math.round(metrics.cor * 100)}% weighted cash-out ratio (${formatUsdShort(metrics.top20RealizedUsd)} profit)`,
       formula: 'COR = sum(R_i * Liquidated_i) / sum(R_i), Liquidated_i = S_i / max(B_i, S_i, eps)',
       substitution: flagSet.has('PRE_2023_BASE_ASSET')
         ? 'PRE_2023_BASE_ASSET guard active: top_traders empty => COR = 0, top20RealizedUsd = $0'
@@ -817,8 +817,8 @@ export function computeForensicMetrics({
       id: 'c2',
       index: 2,
       metricKey: 'hmo',
-      label: 'House-Money Overhang (HMO)',
-      displayValue: `${Math.round(metrics.hmo * 100)}% risk-free inventory`,
+      label: 'House-Money Overhang (HMO) · cost covered by realized profit',
+      displayValue: `${Math.round(metrics.hmo * 100)}% cost coverage`,
       formula: 'PRR_j = clip(max(r_j, 0) / max(q_j * avgBuy_j, eps), 0, 1); HMO = sum(V_j * PRR_j) / sum(V_j)',
       substitution: `${capTable.length} DEX cost-basis whales; sum(V_j) = ${formatUsdShort(sumV)}; sum(V_j*PRR_j) = ${formatUsdShort(sumVPrr)} => HMO = ${metrics.hmo}`,
       endpoint:
@@ -829,7 +829,7 @@ export function computeForensicMetrics({
       slot,
       source: sourceLabel,
       externalUrl: cgTokenUrl,
-      notes: `${cohortSummary}; ${lpExcludedCount} LP vault/burn/PDA accounts excluded.`,
+      notes: `${cohortSummary}. ${lpExcludedCount} liquidity, burn or program accounts excluded. Coverage is capped per wallet. Holdings can still lose value.`,
     }),
     createCitation({
       id: 'c3',
@@ -1010,8 +1010,27 @@ export async function assembleDossier({
     if (lastWithHolders) token.holderCountCurrent = lastWithHolders.holderCount;
   }
 
-  const headline = generateEditorialHeadline({
+  const example = dataTier === DATA_TIERS.SNAPSHOT_VERIFIED;
+  const scoreAvailable = example || (dataTier === DATA_TIERS.ANALYST &&
+    Boolean(token.priceUsd > 0 && bundle?.topHolders?.length && bundle?.topTraders?.length &&
+      forensic.paystub.capTable.some(h => h.avgBuyUsd > 0 && h.balanceTokens > 0) &&
+      forensic.paystub.topWinners.length));
+  if (!scoreAvailable) {
+    forensic.verdict = { code: 'INSUFFICIENT_DATA', label: 'Market preview', tone: 'slate', hds: null };
+    forensic.metrics = Object.fromEntries(Object.keys(forensic.metrics).map(key => [key, null]));
+    forensic.citations = [];
+  } else if (example) {
+    forensic.citations = forensic.citations.map(c => ({
+      ...c, endpoint: 'Illustrative case inputs', slot: null, externalUrl: null,
+      source: 'Example wallet history', notes: 'Illustrative inputs. ' + (c.notes || ''),
+    }));
+  }
+  const headline = !scoreAvailable ? {
+    text: 'Wallet history is incomplete. A pool trade alone cannot show who profited.',
+    segments: [],
+  } : generateEditorialHeadline({
     token,
+    example,
     verdict: forensic.verdict,
     metrics: forensic.metrics,
     flags: forensic.flags,
@@ -1041,7 +1060,7 @@ export async function assembleDossier({
     fetchedAtUtc,
     verdictCode: forensic.verdict.code,
     metrics: forensic.metrics,
-    slot: normalizedSolanaAudit.slot ?? null,
+    slot: example ? null : normalizedSolanaAudit.slot ?? null,
   };
   const digestSha256 = await computeSha256Hex(digestPayload);
 
@@ -1050,12 +1069,15 @@ export async function assembleDossier({
     mint: token.mint,
     token,
     dataTier,
+    scoreAvailable,
+    marketLive: bundle?.marketLive ?? dataTier === DATA_TIERS.ANALYST,
+    liveMarket: bundle?.liveMarket ?? null,
     tierNote:
       bundle?.tierNote ||
       (dataTier === DATA_TIERS.ANALYST
         ? 'Live CoinGecko Analyst API + Solana Mainnet RPC.'
         : dataTier === DATA_TIERS.SNAPSHOT_VERIFIED
-          ? 'Live GeckoTerminal market data overlaid on verified flagship forensic snapshot.'
+          ? 'Illustrative wallet history. Market data is shown separately.'
           : 'Public GeckoTerminal live market preview; connect CoinGecko Analyst for lifetime wallet PnL and 30-day holder curves.'),
     flags: forensic.flags,
     fetchedAtUtc,
@@ -1070,7 +1092,7 @@ export async function assembleDossier({
     telemetry: {
       subrequests: Math.max(0, Math.round(num(subrequests, 0))),
       kvWrites: Math.max(0, Math.round(num(kvWrites, 0))),
-      cpuNote: 'Deterministic zero-dependency JS engine (<3ms CPU)',
+      cpuNote: 'Deterministic JavaScript calculations',
     },
     attribution: {
       text: APP_META.attributionText,

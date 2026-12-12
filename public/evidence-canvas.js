@@ -113,12 +113,12 @@ function drawMiniCanyon(ctx, x, y, w, h, dossier) {
 
   // Header + compact right-aligned series legend
   ctx.fillStyle = '#5C5852';
-  ctx.font = '600 10.5px "JetBrains Mono", ui-monospace, monospace';
+  ctx.font = '600 12px "JetBrains Mono", ui-monospace, monospace';
   ctx.fillText('EXHIBIT A · THE EXTRACTION CANYON', x + 16, y + 24);
 
   // Right-aligned inline legend: — Price  ■ Holders
   const legRight = x + w - 16;
-  ctx.font = '500 10px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.font = '500 12px "Plus Jakarta Sans", system-ui, sans-serif';
   const holdersLbl = 'Holders';
   const holdersW = ctx.measureText(holdersLbl).width;
   ctx.fillStyle = '#5C5852';
@@ -174,7 +174,7 @@ function drawMiniCanyon(ctx, x, y, w, h, dossier) {
   if (points.length < 2) {
     ctx.fillStyle = '#5C5852';
     ctx.font = '500 13px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('Live Solana RPC & Snapshot Verification', gx + 20, gy + gh / 2);
+    ctx.fillText('Chart history unavailable', gx + 20, gy + gh / 2);
     return;
   }
 
@@ -259,7 +259,7 @@ function drawMiniCanyon(ctx, x, y, w, h, dossier) {
     ctx.lineWidth = 1;
     ctx.strokeRect(gx + 0.5, gy - 7.5, gw - 1, 21);
 
-    ctx.font = '700 9.5px "JetBrains Mono", ui-monospace, monospace';
+    ctx.font = '700 12px "JetBrains Mono", ui-monospace, monospace';
     ctx.fillStyle = '#5C5852';
     ctx.fillText('↑ OFF-SCALE', gx + 6, gy + 6.5);
 
@@ -356,7 +356,7 @@ function drawMiniCanyon(ctx, x, y, w, h, dossier) {
   // Pass 3: Draw ALL opaque pill badges last so lines never cross through pills
   for (const b of bandDefs) {
     const text = `${b.label} ${formatPriceCompact(b.val)}`;
-    ctx.font = '700 10px "JetBrains Mono", ui-monospace, monospace';
+    ctx.font = '700 12px "JetBrains Mono", ui-monospace, monospace';
     const tw = ctx.measureText(text).width + 12;
     const bx = gx + gw - tw - 2;
     ctx.fillStyle = '#FBF8F3';
@@ -370,7 +370,7 @@ function drawMiniCanyon(ctx, x, y, w, h, dossier) {
 
   // X-axis endpoints
   ctx.fillStyle = '#5C5852';
-  ctx.font = '500 10px "JetBrains Mono", ui-monospace, monospace';
+  ctx.font = '500 12px "JetBrains Mono", ui-monospace, monospace';
   ctx.fillText(points[0].date || '', gx, y + h - 11);
   const endDate = last.date || '';
   const endW = ctx.measureText(endDate).width;
@@ -381,6 +381,8 @@ function drawMiniCanyon(ctx, x, y, w, h, dossier) {
  * Generates a 1200×630 PNG Evidence Card from a canonical Dossier object.
  */
 export async function renderEvidenceCardPng(dossier, options = {}) {
+  if (dossier?.scoreAvailable === false) throw Error('No wallet score is available for this report.');
+  const example = dossier?.dataTier === 'SNAPSHOT_VERIFIED';
   if (document.fonts && document.fonts.ready) {
     try {
       await document.fonts.ready;
@@ -415,14 +417,14 @@ export async function renderEvidenceCardPng(dossier, options = {}) {
   ctx.fillText('WHOGOTPAID', 44, 48);
 
   ctx.fillStyle = '#5C5852';
-  ctx.font = '600 11.5px "JetBrains Mono", ui-monospace, monospace';
-  ctx.fillText('·  SOLANA FORENSIC DOSSIER', 194, 46);
+  ctx.font = '600 12px "JetBrains Mono", ui-monospace, monospace';
+  ctx.fillText(example ? '·  ILLUSTRATIVE WALLET EXAMPLE' : '·  SOLANA WALLET REPORT', 240, 46);
 
   // Token identity pill
   const sym = dossier?.token?.symbol ? `$${dossier.token.symbol}` : 'SOLANA TOKEN';
   const priceStr = formatPriceCompact(dossier?.token?.priceUsd);
   const fdvStr = dossier?.token?.fdvUsd ? `FDV ${formatUsdCompact(dossier.token.fdvUsd)}` : '';
-  const metaLine = [sym, priceStr, fdvStr].filter(Boolean).join('  ·  ');
+  const metaLine = [sym, example ? 'Example on ' + String(dossier.fetchedAtUtc).slice(0, 10) : priceStr, example ? '' : fdvStr].filter(Boolean).join('  ·  ');
   ctx.fillStyle = '#141413';
   ctx.font = '700 13px "JetBrains Mono", ui-monospace, monospace';
   ctx.fillText(metaLine, 44, 76);
@@ -463,7 +465,7 @@ export async function renderEvidenceCardPng(dossier, options = {}) {
   const leftW = 556;
   const headlineText =
     dossier?.headline?.text ||
-    `${sym} forensic audit of realized winner cash-outs, house-money overhang, and retail holder inflows.`;
+    `${sym} wallet costs and realized profits.`;
   ctx.fillStyle = '#141413';
   let chosenSize = 27;
   let lineStep = 34;
@@ -488,7 +490,7 @@ export async function renderEvidenceCardPng(dossier, options = {}) {
   });
 
   // Subhead
-  const subhead =
+  const subhead = example ? 'These wallet histories illustrate the calculation. They do not describe actual investor returns.' :
     dossier?.verdict?.summary ||
     'Computed deterministically from CoinGecko on-chain PnL & Solana Mainnet RPC.';
   ctx.fillStyle = '#5C5852';
@@ -556,7 +558,7 @@ export async function renderEvidenceCardPng(dossier, options = {}) {
     ctx.fillRect(kx, ky, 4, kh);
 
     ctx.fillStyle = '#5C5852';
-    ctx.font = '600 10.5px "JetBrains Mono", ui-monospace, monospace';
+    ctx.font = '600 12px "JetBrains Mono", ui-monospace, monospace';
     ctx.fillText(k.label, kx + 14, ky + 21);
 
     ctx.fillStyle = k.color;
@@ -564,7 +566,7 @@ export async function renderEvidenceCardPng(dossier, options = {}) {
     ctx.fillText(k.val, kx + 14, ky + 53);
 
     ctx.fillStyle = '#5C5852';
-    ctx.font = '500 11.5px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.font = '500 12px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillText(k.sub, kx + 14, ky + 74);
   });
 
@@ -596,9 +598,9 @@ export async function renderEvidenceCardPng(dossier, options = {}) {
 
   // Custom metric disclaimer line
   ctx.fillStyle = '#5C5852';
-  ctx.font = '400 11px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.font = '400 12px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.fillText(
-    'HDS, COR, HMO & verdicts are proprietary WhoGotPaid forensic calculations derived from CoinGecko & Solana RPC data — not official CoinGecko fields.',
+    example ? 'Illustrative wallet history and price chart. Scores calculated by WhoGotPaid.' : 'Wallet metrics and verdicts calculated by WhoGotPaid.',
     44,
     608
   );

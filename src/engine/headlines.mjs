@@ -87,6 +87,7 @@ export function generateEditorialHeadline({
   metrics = {},
   flags = [],
   citations = [],
+  example = false,
 }) {
   const symbol = token?.symbol ? `$${String(token.symbol).replace(/^\$/, '').toUpperCase()}` : '$TOKEN';
   const verdictCode = verdict?.code || VERDICT_CODES.CONVICTION_ACCUMULATION;
@@ -96,7 +97,8 @@ export function generateEditorialHeadline({
   const cHmo = findCite(citations, ['hmo'], 2);
   const cCrowd = findCite(citations, ['holderGrowthPct', 'lcas'], 3);
   const cUws = findCite(citations, ['uws', 'top40AvgCostUsd'], 4);
-  const cHds = findCite(citations, ['hds'], 6);
+  const headline = (segments, subhead) =>
+    buildResult(example ? [txt('Example · '), ...segments] : segments, subhead);
 
   const corPct = formatPct(metrics.cor);
   const hmoPct = formatPct(metrics.hmo);
@@ -107,112 +109,39 @@ export function generateEditorialHeadline({
   const priceDeltaStr = formatSignedPctPoints(metrics.priceReturnPct);
   const avgCostStr = formatPriceUsd(metrics.top40AvgCostUsd);
   const currentPriceStr = formatPriceUsd(token?.priceUsd);
-  const wsmVal = Number(metrics.wsm || 0);
-  const wsmStr = wsmVal > 0 ? `${wsmVal.toFixed(1)}x` : null;
+  const exits = `${symbol} winners realized ${realizedStr} in profit at a ${corPct} weighted cash-out ratio`;
+  const coverage = `Profits covered ${hmoPct} of remaining costs, weighted by position value`;
+  const belowCost = `${uwsPct} of the tracked value was below cost`;
+  const costs = `The weighted purchase price was ${avgCostStr}. The price at the end of the sample was ${currentPriceStr}.`;
 
-  // Special transparent headline for Pre-2023 / Base Asset guard (ascending [2] -> [4])
   if (flagSet.has('PRE_2023_BASE_ASSET') && verdictCode === VERDICT_CODES.UNDERWATER_STANDOFF) {
-    const segments = [
-      txt(`${symbol} is a pre-2023 asset with ${hmoPct} of audited whales on house money`),
-      cHmo,
-      txt(` and ${uwsPct} sitting underwater below ${avgCostStr} average cost`),
-      cUws,
-      txt('.'),
-    ];
-    const subhead = `Historical top-trader PnL is gated for pre-2023/base Solana assets; this audit focuses on DEX cost-basis whales (${avgCostStr} vs. ${currentPriceStr} spot), holder trends (${holderDeltaStr}), and live Solana RPC verification.`;
-    return buildResult(segments, subhead);
-  }
-
-  // Special transparent headline for keyless recent-300-trades preview (ascending [1] -> [6])
-  if (flagSet.has('RECENT_300_PREVIEW') && verdictCode !== VERDICT_CODES.BOT_MEV_CHURN) {
-    const segments = [
-      txt(`Recent 300-trade preview on ${symbol} shows ${corPct} sell-side flow bias`),
-      cCor,
-      txt(` at ${currentPriceStr} with a ${Math.round(Number(metrics.hds || 0))}/100 harvest score`),
-      cHds,
-      txt('.'),
-    ];
-    const subhead = `Running in public keyless preview mode from live GeckoTerminal trades and Solana RPC hygiene; connect CoinGecko Analyst for lifetime top-20 PnL, 30-day holder waves, and full DEX cost basis.`;
-    return buildResult(segments, subhead);
+    return headline([txt(`${symbol} · ${coverage}`), cHmo, txt(`. ${belowCost}`), cUws, txt('.')],
+      'Older trading records are incomplete. ' + costs);
   }
 
   switch (verdictCode) {
-    case VERDICT_CODES.BOT_MEV_CHURN: {
-      const segments = [
-        txt(`HFT and MEV bots drive ${botPct} of ${symbol}'s top-trader volume`),
-        cCor,
-        txt(`, masking organic demand while ${uwsPct} of audited whales sit underwater`),
-        cUws,
-        txt('.'),
-      ];
-      const subhead = `Top-trader volume is dominated by labeled or behavioral HFT, MEV, and zero-spread churn bots. Strip away bot churn before reading headline turnover as organic conviction.`;
-      return buildResult(segments, subhead);
-    }
-
+    case VERDICT_CODES.BOT_MEV_CHURN:
+      return headline([
+        txt(`Suspected automated trades made up ${botPct} of the tracked ${symbol} volume`), cCor,
+        txt(`. ${belowCost}`), cUws, txt('.'),
+      ], 'Labels and trading patterns help flag frequent, low-margin trades. These wallets are excluded from the cash-out ratio.');
     case VERDICT_CODES.CROWD_HARVESTED: {
-      const segments = [
-        txt(`Top ${symbol} winners already cashed out ${corPct} (${realizedStr})`),
-        cCor,
-        txt(` and ${hmoPct} of audited whales sit on house money`),
-        cHmo,
-        txt(`, even as 30-day holders moved ${holderDeltaStr}`),
-        cCrowd,
-        txt('.'),
-      ];
-      const subhead = `Early directional winners banked profits${wsmStr ? ` at ${wsmStr} their buy floor` : ''} while retail crowd inflows absorbed peak distribution and remaining house-money supply.`;
-      return buildResult(segments, subhead);
+      const segments = [txt(exits), cCor, txt(`. ${coverage}`), cHmo, txt('.')];
+      if (!flagSet.has('SHORT_HISTORY')) segments.push(txt(` Holders ${holderDeltaStr}`), cCrowd, txt('.'));
+      return headline(segments, 'The ratio weights selling by realized profit. Holder counts measure addresses, so one person can appear more than once.');
     }
-
-    case VERDICT_CODES.HOUSE_MONEY_OVERHANG: {
-      const segments = [
-        txt(`Top ${symbol} winners already cashed out ${corPct} (${realizedStr})`),
-        cCor,
-        txt(`, leaving ${hmoPct} of audited DEX whale supply on risk-free house money`),
-        cHmo,
-        txt('.'),
-      ];
-      const subhead = `Audited DEX whales already recovered their initial principal through realized sales, meaning their remaining tokens carry zero downside risk and can be sold into any rally without taking a loss.`;
-      return buildResult(segments, subhead);
-    }
-
-    case VERDICT_CODES.SILENT_DISTRIBUTION: {
-      const segments = [
-        txt(`Top ${symbol} winners quietly exited ${corPct} (${realizedStr})`),
-        cCor,
-        txt(` with ${hmoPct} whale house-money overhang`),
-        cHmo,
-        txt(`, while holders moved ${holderDeltaStr} as price slid ${priceDeltaStr}`),
-        cCrowd,
-        txt('.'),
-      ];
-      const subhead = `A rising or resilient holder count does not guarantee accumulation: price weakened while smaller wallets absorbed steady selling from top realized-profit traders.`;
-      return buildResult(segments, subhead);
-    }
-
-    case VERDICT_CODES.UNDERWATER_STANDOFF: {
-      const segments = [
-        txt(`Top ${symbol} traders cashed out ${corPct} (${realizedStr})`),
-        cCor,
-        txt(`, leaving ${uwsPct} of audited DEX whale value underwater below ${avgCostStr}`),
-        cUws,
-        txt('.'),
-      ];
-      const subhead = `Spot price (${currentPriceStr}) trades below the audited DEX whale weighted entry (${avgCostStr}), creating heavy breakeven supply overhead until trapped holders capitulate or demand clears the cost wall.`;
-      return buildResult(segments, subhead);
-    }
-
-    case VERDICT_CODES.CONVICTION_ACCUMULATION:
-    default: {
-      const retainedPct = formatPct(1 - Number(metrics.cor || 0));
-      const segments = [
-        txt(`${symbol} top winners still hold ${retainedPct} of their tokens with only ${corPct} cashed out`),
-        cCor,
-        txt(` and ${hmoPct} house-money overhang`),
-        cHmo,
-        txt('.'),
-      ];
-      const subhead = `Realized extraction stays low (${realizedStr} banked) alongside ${holderDeltaStr} 30-day holder change and disciplined DEX cost basis (${avgCostStr}), signaling net conviction rather than exit harvesting.`;
-      return buildResult(segments, subhead);
-    }
+    case VERDICT_CODES.HOUSE_MONEY_OVERHANG:
+      return headline([txt(exits), cCor, txt(`. ${coverage}`), cHmo, txt('.')],
+        'Each wallet gets credit up to its remaining cost. Its tokens can still fall in value.');
+    case VERDICT_CODES.SILENT_DISTRIBUTION:
+      return headline([
+        txt(exits), cCor, txt(`. ${coverage}`), cHmo,
+        txt(`. Holders ${holderDeltaStr}, price ${priceDeltaStr}`), cCrowd, txt('.'),
+      ], 'The holder count tracks addresses. It cannot identify who bought from the profitable wallets.');
+    case VERDICT_CODES.UNDERWATER_STANDOFF:
+      return headline([txt(exits), cCor, txt(`. ${belowCost}`), cUws, txt('.')], costs);
+    default:
+      return headline([txt(exits), cCor, txt(`. ${coverage}`), cHmo, txt('.')],
+        'A low cash-out ratio means profitable wallets sold a smaller share of their purchases over the observed period.');
   }
 }

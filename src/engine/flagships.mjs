@@ -1,8 +1,7 @@
 /**
- * WhoGotPaid — Curated Pre-Verified Forensic Snapshots for 6 Flagship Solana Tokens
- * Used only when COINGECKO_API_KEY is absent or rate-limited (429), clearly marked
- * as dataTier: 'SNAPSHOT_VERIFIED' + flag 'SNAPSHOT_BACKED'. Live GeckoTerminal
- * market prices, FDV, volume, and OHLCV overlay seamlessly onto these snapshots.
+ * WhoGotPaid — six deterministic example histories. The legacy wire name
+ * SNAPSHOT_VERIFIED denotes a bundled example, not verified wallet activity.
+ * The public market panel uses current GeckoTerminal observations separately.
  */
 
 import {
@@ -19,7 +18,7 @@ const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvw
 
 /**
  * Deterministic Base58 synthetic wallet key (44 chars, valid Solana pubkey charset)
- * used exclusively for curated snapshot verification records.
+ * used exclusively for illustrative wallet records.
  */
 function deterministicWallet(seedStr) {
   let h1 = 2166136261 >>> 0;
@@ -963,7 +962,7 @@ function deepClone(obj) {
 }
 
 /**
- * Returns a fresh clone of the curated pre-verified snapshot for a flagship mint or symbol,
+ * Returns a fresh clone of the illustrative scenario for a flagship mint or symbol,
  * or null if not one of the 6 flagship tokens.
  */
 export function getFlagshipSnapshot(mintOrSymbol) {

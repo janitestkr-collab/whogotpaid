@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>WhoGotPaid: The Solana Harvest &amp; Cost-Basis Broadsheet</title>
-  <meta name="description" content="Forensic Solana data journalism exposing realized winner cash-outs, house-money whale overhangs, retail holder inflows, and on-chain Token-2022 audits." />
+  <meta name="description" content="Inspect recent Solana pool trades. Explore six illustrative wallet histories and check how each score was calculated." />
   <meta name="theme-color" content="#FBF8F3" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23111318'/%3E%3Ctext x='16' y='22' font-family='Georgia,serif' font-weight='700' font-size='18' fill='%23FBF8F3' text-anchor='middle'%3EW%3C/text%3E%3C/svg%3E" />
 
@@ -12,13 +12,13 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="WhoGotPaid" />
   <meta property="og:title" content="WhoGotPaid: The Solana Harvest &amp; Cost-Basis Broadsheet" />
-  <meta property="og:description" content="Paste any Solana token or wallet to audit who already got paid, who sits on risk-free house money, and who arrived late." />
+  <meta property="og:description" content="Inspect recent Solana pool trades. Explore six illustrative wallet histories and check how each score was calculated." />
   <meta property="og:image" content="https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/og/static-fallback.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="WhoGotPaid: The Solana Harvest &amp; Cost-Basis Broadsheet" />
-  <meta name="twitter:description" content="Audit realized winner cash-outs, house-money overhangs, and Solana on-chain fine print in 5 seconds." />
+  <meta name="twitter:description" content="Inspect recent Solana pool trades. Explore six illustrative wallet histories and check how each score was calculated." />
   <meta name="twitter:image" content="https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/og/static-fallback.png" />
 
   <!-- Server-side route bootstrap hooks -->
@@ -49,9 +49,9 @@
         <a href="/" class="brand-mark" id="brandHomeLink" aria-label="WhoGotPaid Home">
           <span class="brand-wordmark">WHOGOTPAID</span>
         </a>
-        <div class="slot-pill" id="slotPill" title="Latest verified Solana Mainnet RPC slot">
+        <div class="slot-pill" id="slotPill" title="Latest Solana RPC response">
           <span class="slot-dot" aria-hidden="true"></span>
-          <span class="mono" id="slotValue">Solana slot #---</span>
+          <span class="mono" id="slotValue">Checking Solana</span>
         </div>
       </div>
 
@@ -60,7 +60,7 @@
           type="text"
           id="omniboxInput"
           class="omnibox-input"
-          placeholder="Paste ANY Solana Mint or Wallet address..."
+          placeholder="Ticker, mint or wallet address"
           autocomplete="off"
           spellcheck="false"
           aria-label="Solana Mint or Wallet address"
@@ -80,13 +80,13 @@
     <div class="status-banner hidden" id="statusBanner" role="status" aria-live="polite"></div>
 
     <!-- TOKEN DOSSIER VIEW -->
-    <div id="dossierView">
+    <div id="dossierView" class="hidden" aria-busy="true">
       <!-- 1. Hero Lead (Above the Fold) -->
       <section class="hero-lead" aria-label="Forensic Verdict Lead">
         <div class="hero-eyebrow">
           <div class="token-identity">
-            <span class="token-ticker" id="heroTicker">$TRUMP</span>
-            <span class="token-name" id="heroName">Official Trump</span>
+            <span class="token-ticker" id="heroTicker">…</span>
+            <span class="token-name" id="heroName"></span>
             <span class="eyebrow-sep" aria-hidden="true"></span>
             <span class="mono token-price" id="heroPrice">$--</span>
             <span class="mono token-delta" id="heroDelta">--</span>
@@ -94,30 +94,31 @@
             <span class="mono token-fdv" id="heroFdv">FDV --</span>
           </div>
           <div class="tier-badges" id="heroTierBadges">
-            <span class="tier-pill" id="dataTierPill">Loading live dossier</span>
+            <span class="tier-pill" id="dataTierPill">Loading sources</span>
           </div>
         </div>
 
+        <div class="pool-flow" id="poolFlow"></div>
         <div class="hero-grid">
           <div class="hero-headline-col">
             <h1 class="hero-headline" id="heroHeadline">
-              Auditing Solana winner exits and cost basis
+              Checking this token
             </h1>
             <p class="hero-subhead" id="heroSubhead">
-              Deterministic forensics computed from CoinGecko on-chain PnL &amp; Solana Mainnet RPC.
+              Checking wallet coverage.
             </p>
           </div>
 
           <aside class="verdict-stamp-wrap" aria-label="Editorial Forensic Verdict">
             <div class="verdict-stamp tone-neutral" id="verdictStamp">
-              <div class="verdict-stamp-kicker">Verdict stamp</div>
+              <div class="verdict-stamp-kicker" id="scoreOrigin">Wallet score</div>
               <div class="verdict-stamp-label" id="verdictLabel">Auditing</div>
               <div class="verdict-stamp-score mono">
                 HDS <strong id="verdictHds">--</strong>/100
               </div>
             </div>
             <p class="verdict-footnote">
-              WhoGotPaid calculation, not an official CoinGecko field
+              WhoGotPaid calculation
             </p>
           </aside>
         </div>
@@ -131,7 +132,7 @@
             <button type="button" class="cite-chip" data-cite-index="1" title="Inspect COR &amp; Realized Profit source">[1]</button>
           </div>
           <div class="kpi-value mono" id="kpiCor">--</div>
-          <div class="kpi-caption" id="kpiCorCaption">Top-20 non-bot winner profit realized &amp; exited</div>
+          <div class="kpi-caption" id="kpiCorCaption">Weighted by realized profit</div>
         </div>
 
         <div class="kpi-cell">
@@ -140,12 +141,12 @@
             <button type="button" class="cite-chip" data-cite-index="2" title="Inspect HMO formula &amp; DEX whale cohort">[2]</button>
           </div>
           <div class="kpi-value mono" id="kpiHmo">--</div>
-          <div class="kpi-caption" id="kpiHmoCaption">Audited DEX whale supply on risk-free principal</div>
+          <div class="kpi-caption" id="kpiHmoCaption">Cost covered by realized profit</div>
         </div>
 
         <div class="kpi-cell">
           <div class="kpi-head">
-            <span class="kpi-label">30d holder wave (LCAS)</span>
+            <span class="kpi-label">Holder change</span>
             <button type="button" class="cite-chip" data-cite-index="3" title="Inspect 30-day holder wave &amp; LCAS source">[3]</button>
           </div>
           <div class="kpi-value mono" id="kpiRealized">--</div>
@@ -154,11 +155,11 @@
 
         <div class="kpi-cell">
           <div class="kpi-head">
-            <span class="kpi-label">Underwater whales (UWS)</span>
+            <span class="kpi-label">Value below cost (UWS)</span>
             <button type="button" class="cite-chip" data-cite-index="4" title="Inspect Underwater Whales &amp; DEX cost basis">[4]</button>
           </div>
           <div class="kpi-value mono" id="kpiHolderUws">--</div>
-          <div class="kpi-caption" id="kpiUwsCaption">Audited DEX whales trapped below weighted cost</div>
+          <div class="kpi-caption" id="kpiUwsCaption">Share of tracked value below its purchase price</div>
         </div>
       </section>
 
@@ -166,7 +167,7 @@
       <section class="exhibit-plate canyon-section" aria-label="The Extraction Canyon Chart">
         <div class="exhibit-header">
           <div>
-            <h2 class="exhibit-title">Exhibit A: Retail Holder Wave vs. Smart-Money Exit Bands</h2>
+            <h2 class="exhibit-title">Exhibit A · Holders, price and selling ranges</h2>
             <p class="exhibit-sublabel">The Extraction Canyon</p>
           </div>
           <div class="crosshair-readout mono" id="canyonReadout" aria-live="polite">
@@ -201,7 +202,7 @@
         <div class="canyon-legend">
           <div class="legend-items">
             <span class="legend-item"><i class="swatch swatch-ink"></i>Daily Price (dashed = pre-migration pool)</span>
-            <span class="legend-item"><i class="swatch swatch-wave"></i>Retail Holders (right axis)</span>
+            <span class="legend-item"><i class="swatch swatch-wave"></i>Holders (right axis)</span>
             <span class="legend-item"><i class="swatch swatch-crimson"></i>Winner Sell Ceiling</span>
             <span class="legend-item"><i class="swatch swatch-amber"></i>Top-40 Cost Basis</span>
             <span class="legend-item"><i class="swatch swatch-forest"></i>Winner Buy Floor</span>
@@ -231,7 +232,7 @@
         <article class="exhibit-plate ledger-col">
           <div class="exhibit-header compact">
             <div>
-              <h2 class="exhibit-title">Exhibit B: Top-10 Non-Bot Realized Winners</h2>
+              <h2 class="exhibit-title">Exhibit B · Largest realized profits</h2>
               <p class="exhibit-sublabel">Who already got paid</p>
             </div>
             <div class="bar-key mono">
@@ -250,7 +251,7 @@
           <article class="exhibit-plate cap-col">
             <div class="exhibit-header compact">
               <div>
-                <h2 class="exhibit-title">Exhibit C: Top-40 Human Whales vs. Current Price</h2>
+                <h2 class="exhibit-title">Exhibit C · Cost by wallet</h2>
                 <p class="exhibit-sublabel">Cap-table cost-basis strip</p>
               </div>
               <div class="cap-hover-readout mono" id="capReadout">Hover a whale dot</div>
@@ -283,7 +284,7 @@
           <article class="exhibit-plate receipts-box">
             <div class="fineprint-head">
               <div>
-                <span class="exhibit-kicker">Zero-DB on-chain fact-stamp ledger</span>
+                <span class="exhibit-kicker">On-chain receipts</span>
                 <span class="mono receipts-ref" id="receiptsRefKey"></span>
               </div>
               <button type="button" class="cite-chip" data-cite-index="6" title="Inspect Zero-DB Reference Key Ledger">[6]</button>
@@ -307,7 +308,7 @@
   <aside class="fact-drawer" id="factDrawer" aria-hidden="true" aria-label="Provenance &amp; Fact-Check Drawer">
     <div class="drawer-header">
       <div>
-        <h2 class="drawer-title">Verified Sources &amp; Formulas</h2>
+        <h2 class="drawer-title">Sources &amp; formulas</h2>
         <p class="exhibit-sublabel">Provenance and fact-check ledger</p>
       </div>
       <button type="button" class="btn-icon-close" id="btnCloseDrawer" aria-label="Close Fact-Check Drawer">✕</button>
@@ -331,7 +332,7 @@
 
       <div class="drawer-section">
         <details class="raw-payload-details" id="rawPayloadDetails">
-          <summary>Raw Verified Dossier Payload (JSON)</summary>
+          <summary>Report data (JSON)</summary>
           <pre class="raw-json-pre mono" id="rawJsonPre"></pre>
         </details>
       </div>
@@ -371,7 +372,7 @@
         </span>
       </div>
       <p class="footer-disclaimer">
-        HDS, COR, HMO, LCAS, UWS, and editorial verdicts are proprietary WhoGotPaid forensic calculations derived from CoinGecko and Solana RPC data, not official CoinGecko fields.
+        WhoGotPaid scores are not official CoinGecko fields. Example reports use illustrative wallet histories.
       </p>
     </div>
   </footer>

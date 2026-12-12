@@ -1,26 +1,27 @@
 /**
  * WhoGotPaid — Zero-Dependency Chrome CDP Visual E2E Verification & Screenshot Capture
  * Uses pure Node.js built-in WebSocket + fetch + child_process + assert.
- * Keeps all temporary Chrome profiles in F:\AutonomousWork\whogotpaid-tmp (never C:/D: bloat).
+ * Set WHOGOTPAID_TMP_DIR to choose where browser profiles and captures go.
  */
 
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');
-const SCREENSHOT_DIR = path.join(PROJECT_ROOT, 'docs', 'screenshots');
+const SCREENSHOT_DIR = process.env.WHOGOTPAID_CAPTURE_DIR || path.join(PROJECT_ROOT, 'docs', 'screenshots');
 
 const BASE_URL = (
   process.env.WHOGOTPAID_URL || 'https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev'
 ).replace(/\/+$/, '');
 
 const CHROME_PATH =
-  process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-const TMP_ROOT = process.env.WHOGOTPAID_TMP_DIR || 'F:\\AutonomousWork\\whogotpaid-tmp';
+  process.env.CHROME_PATH || (process.env.ProgramFiles ? path.join(process.env.ProgramFiles, 'Google', 'Chrome', 'Application', 'chrome.exe') : 'google-chrome');
+const TMP_ROOT = process.env.WHOGOTPAID_TMP_DIR || os.tmpdir();
 
 const DEMO_WALLET = '7vR9xK3mP2qW8nL5cT1yB6jF4dH9sA2eU3kM5pN8vX1q';
 
@@ -253,7 +254,8 @@ async function main() {
          innerWidth: window.innerWidth,
          hasAttribution: bodyText.includes('Data provided by CoinGecko'),
          hasDisclaimer: bodyText.includes('not official CoinGecko fields') || bodyText.includes('proprietary WhoGotPaid'),
-         headline: document.getElementById('heroHeadline')?.textContent?.trim(),
+         example: document.getElementById('scoreOrigin')?.textContent === 'Example score',
+        headline: document.getElementById('heroHeadline')?.textContent?.trim(),
          verdict: document.getElementById('verdictLabel')?.textContent?.trim(),
        };`
     );
@@ -261,6 +263,9 @@ async function main() {
     assert.equal(desktopCheck.hasAttribution, true, 'Missing CoinGecko attribution');
     assert.equal(desktopCheck.hasDisclaimer, true, 'Missing custom metric disclaimer');
 
+    if (desktopCheck.example) {
+      assert.match(desktopCheck.headline, /^Example · (?!Example · )/, 'Mark the example headline exactly once');
+    }
     const s1 = await capturePng(cdp, path.join(SCREENSHOT_DIR, '01-broadsheet-hero.png'), false);
     console.log(`Captured 01-broadsheet-hero.png (${s1} bytes) — verdict: ${desktopCheck.verdict}`);
 

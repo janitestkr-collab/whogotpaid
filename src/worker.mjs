@@ -27,15 +27,23 @@ import {
 } from './routes/media.mjs';
 
 const SECURITY_HEADERS = Object.freeze({
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'X-Frame-Options': 'DENY',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
 });
 
-function withSecurityHeaders(response) {
+function withSecurityHeaders(response, embed = false) {
   if (!response) return response;
   const headers = new Headers(response.headers);
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
     if (!headers.has(k)) headers.set(k, v);
+  }
+  // The dedicated read-only card is designed to be framed. Keep script and form restrictions.
+  if (embed && response.ok && headers.get('content-type')?.includes('text/html')) {
+    headers.delete('X-Frame-Options');
+    headers.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors https: 'self'");
   }
   return new Response(response.body, {
     status: response.status,
@@ -79,7 +87,7 @@ export async function routeRequest(request, env = {}, ctx = null) {
     pathname === API_ROUTES.ACTIONS_JSON || pathname.startsWith(API_ROUTES.ACTION_STAMP_PREFIX);
 
   const finalize = (res) => {
-    const secured = withSecurityHeaders(res);
+    const secured = withSecurityHeaders(res, pathname.startsWith(API_ROUTES.EMBED_PREFIX));
     if (!isHead || !secured) return secured;
     return new Response(null, {
       status: secured.status,
@@ -180,7 +188,9 @@ export async function routeRequest(request, env = {}, ctx = null) {
   } catch (err) {
     const extra = isActionRoute ? ACTIONS_CORS_HEADERS : {};
     if (err instanceof InputValidationError) {
-      return finalize(errorJson(err.message, err.code || 'INVALID_INPUT', err.status || 400, extra));
+      return finalize(errorJson(err.message, err.code || 'INVALID_INPUT', err.status || 400, {
+        ...extra, 'Cache-Control': 'no-store', ...(err.status === 503 ? { 'Retry-After': '60' } : {}),
+      }));
     }
     return finalize(errorJson('Internal server error.', 'INTERNAL_ERROR', 500, extra));
   }

@@ -111,7 +111,7 @@ function derivePersona(data) {
   return {
     label: 'Active Solana wallet',
     tone: 'slate',
-    summary: 'Verified on-chain Solana wallet audited via live Mainnet RPC & CoinGecko PnL.',
+    summary: 'Wallet profile based on available history.',
   };
 }
 
@@ -170,7 +170,7 @@ function extractMintPosition(data, mint) {
 export async function fetchPlotMyWallet(wallet, dossier) {
   const mint = dossier?.mint || '';
   const url = `/api/wallet/${encodeURIComponent(wallet)}${mint ? `?mint=${encodeURIComponent(mint)}` : ''}`;
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(16000) });
   const data = await res.json();
   if (!res.ok) {
     throw new Error(data?.error || `Wallet lookup failed (${res.status})`);
@@ -183,7 +183,7 @@ export async function fetchPlotMyWallet(wallet, dossier) {
   const solBal = data?.solBalance != null ? formatSolCompact(data.solBalance) : null;
 
   if (pos && pos.avgBuyUsd > 0) {
-    let comparison = `Pinned wallet <strong>${esc(shortAddr(wallet))}</strong> avg buy at <strong class="mono">${esc(formatPriceCompact(pos.avgBuyUsd))}</strong>`;
+    let comparison = `${data.dataTier === 'SNAPSHOT_VERIFIED' ? 'Example' : 'Pinned'} wallet <strong>${esc(shortAddr(wallet))}</strong> avg buy at <strong class="mono">${esc(formatPriceCompact(pos.avgBuyUsd))}</strong>`;
     if (sellCeil > 0) {
       const diffPct = ((pos.avgBuyUsd - sellCeil) / sellCeil) * 100;
       if (diffPct >= -5) {
@@ -237,19 +237,22 @@ export async function renderWalletPaystubView({
   onInspectMint,
   onPlotMint,
   onUpdateSlot,
+  isCurrent = () => true,
 }) {
   if (!containerEl) return;
   containerEl.innerHTML =
-    '<div class="exhibit-plate"><div class="exhibit-kicker">Solana wallet paystub</div><p style="margin:8px 0 0;color:#5C5852;">Auditing wallet realized PnL &amp; live Solana Mainnet RPC balance…</p></div>';
+    '<div class="exhibit-plate"><div class="exhibit-kicker">Solana wallet paystub</div><p style="margin:8px 0 0;color:#5C5852;">Checking wallet activity and balance…</p></div>';
 
-  const res = await fetch(`/api/wallet/${encodeURIComponent(wallet)}`);
+  const res = await fetch(`/api/wallet/${encodeURIComponent(wallet)}`, { signal: AbortSignal.timeout(16000) });
+  if (!isCurrent()) return;
   const data = await res.json();
   if (!res.ok) {
     throw new Error(data?.error || `Unable to audit wallet (${res.status})`);
   }
 
+  if (!isCurrent()) return;
   const slot = data?.solanaSummary?.slot ?? data?.slot ?? null;
-  if (slot && typeof onUpdateSlot === 'function') {
+  if (typeof onUpdateSlot === 'function') {
     onUpdateSlot(slot);
   }
 
@@ -273,11 +276,27 @@ export async function renderWalletPaystubView({
     tier === 'ANALYST'
       ? 'Live CoinGecko Analyst + Solana RPC'
       : tier === 'SNAPSHOT_VERIFIED'
-        ? 'Verified snapshot + live RPC'
-        : 'Live Solana RPC preview';
+        ? 'Illustrative wallet'
+        : slot ? 'Solana RPC balance' : 'Balance unavailable';
   const tierClass =
     tier === 'ANALYST' ? 'tier-analyst' : tier === 'SNAPSHOT_VERIFIED' ? 'tier-snapshot' : 'tier-fallback';
 
+  const example = tier === 'SNAPSHOT_VERIFIED';
+  const hasPnl = (tier === 'ANALYST' || example) &&
+    (summary.realizedPnlUsd ?? data.realizedUsd ?? data.realizedPnlUsd ?? data.totalRealizedUsd) != null;
+  if (!hasPnl) {
+    containerEl.innerHTML = `<div class="wallet-back-bar">
+      <button type="button" class="btn-secondary" id="btnWalletBack">← Back to tokens</button>
+      <span class="tier-pill tier-fallback">${esc(tierLabel)}</span></div>
+      <section class="hero-lead">
+        <h1 class="hero-headline">${esc(shortAddr(wallet))} · ${slot ? esc(solBal) : 'Balance unavailable'}</h1>
+        <p class="hero-subhead">The public RPC reports balances and activity. Lifetime profit and cost basis are unavailable.</p>
+        <p class="mono">${slot ? esc(txCount + ' · Slot #' + slot) : 'Retry when the RPC recovers.'}</p>
+        <a class="btn-secondary" target="_blank" rel="noopener noreferrer" href="https://solscan.io/account/${encodeURIComponent(wallet)}">Check on Solscan ↗</a>
+      </section>`;
+    containerEl.querySelector('#btnWalletBack').addEventListener('click', () => onBackToDossier?.());
+    return data;
+  }
   const rowsHtml =
     positions.length > 0
       ? positions
@@ -318,7 +337,7 @@ export async function renderWalletPaystubView({
       <button type="button" class="btn-secondary" id="btnWalletBack">← Back to Token Dossier</button>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <span class="tier-pill ${tierClass}">${esc(tierLabel)}</span>
-        <a href="https://solscan.io/account/${encodeURIComponent(wallet)}" target="_blank" rel="noopener noreferrer" class="btn-secondary mono" style="text-decoration:none;">
+        <a ${example ? 'hidden' : ''} href="https://solscan.io/account/${encodeURIComponent(wallet)}" target="_blank" rel="noopener noreferrer" class="btn-secondary mono" style="text-decoration:none;">
           ${esc(shortAddr(wallet))} on Solscan ↗
         </a>
       </div>
@@ -336,7 +355,7 @@ export async function renderWalletPaystubView({
       <div class="hero-grid">
         <div class="hero-headline-col">
           <h1 class="hero-headline">
-            Wallet ${esc(shortAddr(wallet))} posted ${esc(fmtUsd(realized))} realized PnL across ${esc(tokensTraded)} Solana token${tokensTraded === 1 ? '' : 's'}.
+            ${example ? 'Example wallet' : 'Wallet ' + esc(shortAddr(wallet))} posted ${esc(fmtUsd(realized))} realized PnL across ${esc(tokensTraded)} Solana token${tokensTraded === 1 ? '' : 's'}.
           </h1>
           <p class="hero-subhead">
             ${esc(persona.summary || 'Lifetime realized vs. unrealized wallet paystub audited from CoinGecko PnL and live Solana RPC.')}
@@ -345,7 +364,7 @@ export async function renderWalletPaystubView({
 
         <aside class="verdict-stamp-wrap">
           <div class="verdict-stamp tone-${esc(persona.tone || 'slate')} stamp-drop">
-            <div class="verdict-stamp-kicker">Wallet persona</div>
+            <div class="verdict-stamp-kicker">${example ? 'Example' : 'Wallet persona'}</div>
             <div class="verdict-stamp-label">${esc(persona.label)}</div>
             <div class="verdict-stamp-score mono">Net <strong>${esc(fmtUsd(totalPnl))}</strong></div>
           </div>
@@ -371,9 +390,9 @@ export async function renderWalletPaystubView({
         <div class="kpi-caption">Cross-token Solana trading footprint</div>
       </div>
       <div class="kpi-cell">
-        <div class="kpi-head"><span class="kpi-label">Live Solana RPC balance</span></div>
-        <div class="kpi-value mono">${esc(solBal)}</div>
-        <div class="kpi-caption">${esc(txCount)}${slot ? ` · Slot #${esc(slot)}` : ''}</div>
+        <div class="kpi-head"><span class="kpi-label">${example ? 'Illustrative history' : 'Solana RPC balance'}</span></div>
+        <div class="kpi-value mono">${example ? 'Example' : esc(solBal)}</div>
+        <div class="kpi-caption">${example ? 'No live attribution' : esc(txCount)}${!example && slot ? ` · Slot #${esc(slot)}` : ''}</div>
       </div>
     </section>
 

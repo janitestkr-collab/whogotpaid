@@ -16,7 +16,7 @@
   --ink-muted: #5C5852;
   --placeholder: #736D65;
   --rule: #DDD6C9;
-  --rule-input: #C9C0B1;
+  --rule-input: #7c7266;
   --rule-strong: #141413;
   --sep-muted: #B7AFA2;
   --footer-sep: #B4AC9E;
@@ -459,7 +459,7 @@ body.embed-mode .broadsheet {
   border-radius: 2px;
   font-family: var(--font-sans);
   font-size: 0.75rem;
-  font-weight: 500;
+  font-weight: 400;
   border: 1px solid var(--rule);
   background: var(--inset);
   color: var(--ink-muted);
@@ -502,8 +502,8 @@ body.embed-mode .broadsheet {
   vertical-align: super;
   margin: 0 2px 0 4px;
   padding: 0 4px;
-  min-width: 22px;
-  height: 20px;
+  min-width: 32px;
+  height: 32px;
   border: 1px solid var(--cobalt-border);
   border-radius: 3px;
   background: var(--cobalt-soft);
@@ -726,7 +726,7 @@ body.embed-mode .broadsheet {
   margin: 2px 0 0;
   font-family: var(--font-sans);
   font-size: 0.8125rem;
-  font-weight: 500;
+  font-weight: 400;
   color: var(--ink-muted);
 }
 
@@ -745,7 +745,7 @@ body.embed-mode .broadsheet {
   margin: 0 0 8px;
   font-family: var(--font-sans);
   font-size: 0.75rem;
-  font-weight: 500;
+  font-weight: 400;
   color: var(--ink-muted);
 }
 
@@ -783,6 +783,7 @@ body.embed-mode .broadsheet {
 }
 
 .canyon-svg {
+  min-width: 920px;
   width: 100%;
   height: auto;
   display: block;
@@ -1197,6 +1198,7 @@ body.embed-mode .broadsheet {
 }
 
 .cap-svg {
+  min-width: 480px;
   width: 100%;
   height: auto;
   display: block;
@@ -1287,6 +1289,7 @@ body.embed-mode .broadsheet {
 }
 
 .fp-badge.info {
+  min-height: 36px;
   background: var(--cobalt-soft);
   border-color: var(--cobalt-border);
   color: var(--cobalt);
@@ -1439,6 +1442,7 @@ body.embed-mode .broadsheet {
 }
 
 .fact-drawer {
+  visibility: hidden;
   position: fixed;
   top: 0;
   right: 0;
@@ -1454,6 +1458,7 @@ body.embed-mode .broadsheet {
 }
 
 .fact-drawer.open {
+  visibility: visible;
   transform: translateX(0);
 }
 
@@ -1760,7 +1765,7 @@ body.embed-mode .broadsheet {
   color: var(--paper);
   border-radius: var(--radius-sm);
   font-size: 0.875rem;
-  font-weight: 500;
+  font-weight: 400;
   max-width: 380px;
 }
 
@@ -1858,11 +1863,7 @@ body.embed-mode .broadsheet {
   }
 }
 
-@media (max-width: 860px) {
-  .canyon-svg {
-    min-width: 860px;
-  }
-}
+
 
 @media (max-width: 620px) {
   .masthead {
@@ -2034,7 +2035,7 @@ body.embed-mode .broadsheet {
   .wallet-table td[data-label]::before {
     content: attr(data-label);
     font-family: var(--font-sans);
-    font-weight: 500;
+    font-weight: 400;
     color: var(--ink-muted);
     margin-right: 8px;
   }
@@ -2072,3 +2073,43 @@ body.embed-mode .broadsheet {
     transition: none !important;
   }
 }
+
+.exhibit-title { text-wrap: balance; }
+@media (max-width: 680px) {
+  .flagship-rail { flex-wrap: wrap; gap: 4px; }
+  .flagship-pill { flex: 1 1 28%; min-height: 36px; text-align: center; }
+  .exhibit-title { font-size: 1.125rem; }
+}
+
+.btn-pedigree { min-height: 36px; }
+@media (max-width: 680px) {
+  .hygiene-table, .hygiene-table tbody { display: block; width: 100%; }
+  .hygiene-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .hygiene-table thead th { display: block; width: 1px; padding: 0; }
+  .hygiene-table tr { display: grid; padding: 8px; border-bottom: 1px solid var(--rule); }
+  .hygiene-table td { min-width: 0; padding: 4px; border: 0; overflow-wrap: anywhere; }
+  .hygiene-table td::before { content: attr(data-label) " · "; color: var(--ink-muted); }
+}
+
+.pool-flow {
+  display: grid;
+  gap: 8px;
+  padding-block: 12px;
+  margin-bottom: 16px;
+  border-block: 1px solid var(--rule);
+  font-size: 0.875rem;
+}
+.flow-heading, .flow-labels {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+}
+.flow-heading, .flow-labels, .flow-time {
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+}
+.flow-heading a { color: var(--ink); font-weight: 600; }
+.flow-track { height: 6px; background: var(--crimson); }
+.flow-track span { display: block; height: 100%; background: var(--forest); }
+.hero-grid:has(.verdict-stamp-wrap.hidden) { grid-template-columns: 1fr; }

@@ -9,13 +9,11 @@ import {
   FLAGSHIP_BY_MINT,
   FLAGSHIP_BY_SYMBOL,
   KNOWN_SOLANA_TICKERS,
-  VERDICTS,
   InputValidationError,
   assertValidSolanaAddress,
   isValidSolanaAddress,
   safeDecodeParam,
   shortAddress,
-  computeSha256Hex,
 } from '../contracts/dossier-schema.mjs';
 import {
   formatFactStampMemo,
@@ -130,45 +128,24 @@ function resolveBaseUrl(request, env) {
   return env?.PUBLIC_BASE_URL || APP_META.publicBaseUrl;
 }
 
-async function resolveActionContext(request, env, mint, flagship, url) {
+async function resolveActionContext(request, env, mint, flagship) {
+  // A URL can select a mint, but it cannot supply a verdict or signer's evidence.
   const snapshot = await loadComputedDossierSafe(request, env, mint);
-  const symbol =
-    url.searchParams.get('symbol') ||
-    snapshot?.token?.symbol ||
-    flagship?.symbol ||
-    shortAddress(mint, 4, 4);
-
-  const rawVerdict = url.searchParams.get('verdict') || snapshot?.verdict?.code || '';
-  const verdictMeta = VERDICTS[rawVerdict] || snapshot?.verdict || null;
-  const verdictCode = verdictMeta?.code || (rawVerdict ? String(rawVerdict).toUpperCase() : 'LIVE_AUDIT');
-  const verdictLabel = verdictMeta?.label || verdictCode.replace(/_/g, ' ');
-
-  const hdsParam = url.searchParams.get('hds');
-  const corParam = url.searchParams.get('cor');
-  const hmoParam = url.searchParams.get('hmo');
-
-  const hds = hdsParam != null ? Number(hdsParam) : Number(snapshot?.metrics?.hds ?? snapshot?.verdict?.hds ?? 0);
-  const corPct = corParam != null ? toPercent(corParam, 0) : toPercent(snapshot?.metrics?.cor, 0);
-  const hmoPct = hmoParam != null ? toPercent(hmoParam, 0) : toPercent(snapshot?.metrics?.hmo, 0);
-  const slot = Number(url.searchParams.get('slot') || snapshot?.solanaAudit?.slot || 0) || 0;
-
-  let sha12 = String(url.searchParams.get('sha') || snapshot?.digestSha256 || '')
-    .replace(/[^a-fA-F0-9]/g, '')
-    .slice(0, 12);
-  if (!sha12) {
-    const fallbackHash = await computeSha256Hex(`${mint}:${verdictCode}:${Math.round(hds)}:${slot}`);
-    sha12 = fallbackHash.slice(0, 12);
-  }
-
+  const example = snapshot?.dataTier === 'SNAPSHOT_VERIFIED';
+  const scored = snapshot?.mint === mint && snapshot?.scoreAvailable === true && snapshot?.metrics?.hds != null;
+  const symbol = snapshot?.token?.symbol || flagship?.symbol ||
+    Object.keys(KNOWN_SOLANA_TICKERS).find(k => KNOWN_SOLANA_TICKERS[k] === mint) || shortAddress(mint, 4, 4);
   return {
     symbol: String(symbol).replace(/^\$/, '').slice(0, 16),
-    verdictCode,
-    verdictLabel,
-    hds: Number.isFinite(hds) ? hds : 0,
-    corPct: Number.isFinite(corPct) ? corPct : 0,
-    hmoPct: Number.isFinite(hmoPct) ? hmoPct : 0,
-    slot,
-    sha12,
+    scored,
+    example,
+    verdictCode: scored ? (example ? 'EXAMPLE_' : '') + snapshot.verdict.code : 'MARKET_PREVIEW',
+    verdictLabel: scored ? (example ? 'Illustrative example · ' : '') + snapshot.verdict.label : 'Market preview',
+    hds: scored ? snapshot.metrics.hds : null,
+    corPct: scored ? toPercent(snapshot.metrics.cor) : null,
+    hmoPct: scored ? toPercent(snapshot.metrics.hmo) : null,
+    slot: snapshot?.solanaAudit?.slot || null,
+    sha12: String(snapshot?.digestSha256 || '').slice(0, 12),
   };
 }
 
@@ -200,17 +177,17 @@ export async function handleStampAction(request, env, rawMintOrSymbol) {
     const url = new URL(request.url);
     const baseUrl = resolveBaseUrl(request, env);
     const { mint, flagship } = resolveMintParam(rawMintOrSymbol);
-    const ctx = await resolveActionContext(request, env, mint, flagship, url);
+    const ctx = await resolveActionContext(request, env, mint, flagship);
 
     if (request.method === 'GET') {
-      const description =
-        `Verdict: ${ctx.verdictLabel} (HDS ${Math.round(ctx.hds)}/100 · COR ${Math.round(ctx.corPct)}% · HMO ${Math.round(ctx.hmoPct)}%). ` +
-        `Stamp a verifiable SPL Memo proof or file a signed counter-claim on Solana. ${APP_META.attributionText}.`;
-
+      const description = (ctx.scored
+        ? `${ctx.verdictLabel} (HDS ${Math.round(ctx.hds)}/100 · COR ${Math.round(ctx.corPct)}% · HMO ${Math.round(ctx.hmoPct)}%). `
+        : 'Market preview only. No wallet score is available. ') +
+        `Create a Solana memo or a counter-claim. ${APP_META.attributionText}.`;
       return actionJson({
         type: 'action',
         icon: `${baseUrl}/og/static-fallback.png`,
-        title: `WhoGotPaid: $${ctx.symbol} Forensic Receipt`,
+        title: `WhoGotPaid: $${ctx.symbol} ${ctx.example ? 'Example ' : ''}Receipt`,
         description,
         label: 'Stamp Receipt',
         links: {
@@ -247,6 +224,11 @@ export async function handleStampAction(request, env, rawMintOrSymbol) {
 
       const account = assertValidSolanaAddress(body?.account, 'account');
       const mode = (url.searchParams.get('mode') || 'stamp').toLowerCase();
+      if (!['stamp', 'counter'].includes(mode)) return actionJson({ error: 'Invalid memo mode.' }, 400);
+      const expected = url.searchParams.get('sha');
+      if (expected && expected !== ctx.sha12) {
+        return actionJson({ error: 'This report changed. Refresh it before preparing a receipt.' }, 409);
+      }
       const rawNote = url.searchParams.get('note') ?? body?.data?.note ?? '';
 
       const [bh, referenceKey] = await Promise.all([
@@ -262,6 +244,8 @@ export async function handleStampAction(request, env, rawMintOrSymbol) {
           return actionJson({ error: 'Counter-claim note is required.' }, 400);
         }
         memoText = formatCounterClaimMemo({ mint, note: trimmedNote, slot: effectiveSlot });
+      } else if (!ctx.scored) {
+        memoText = `WGP1|${mint.slice(0, 8)}|MARKET_PREVIEW|SLOT:${effectiveSlot}`;
       } else {
         memoText = formatFactStampMemo({
           mint,
@@ -286,7 +270,7 @@ export async function handleStampAction(request, env, rawMintOrSymbol) {
         transaction: tx.unsignedTxBase64,
         message:
           mode === 'counter'
-            ? `Signed counter-claim prepared for $${ctx.symbol} on Solana (SPL Memo v2, 0 SOL protocol fee).`
+            ? `Unsigned counter-claim prepared for $${ctx.symbol} on Solana (SPL Memo v2, 0 SOL protocol fee).`
             : `Forensic receipt prepared for $${ctx.symbol} [${ctx.verdictLabel}] on Solana (SPL Memo v2, 0 SOL protocol fee).`,
       });
     }

@@ -850,6 +850,8 @@ export function renderExtractionCanyon({
     height: plotH,
     fill: 'transparent',
     style: 'cursor: crosshair;',
+    tabindex: '0', role: 'slider', 'aria-label': 'Price history by date',
+    'aria-valuemin': '1', 'aria-valuemax': String(points.length), 'aria-valuenow': String(points.length),
   });
   svg.appendChild(hitRect);
 
@@ -894,23 +896,31 @@ export function renderExtractionCanyon({
         ? `<span>Holders: <strong>${formatCountCompact(pt.holderCount)}</strong></span>`
         : '';
     readoutEl.innerHTML =
-      `<span><strong>${pt.date}</strong></span>` +
+      '<span><strong></strong></span>' +
       `<span>Price: <strong>${formatPriceCompact(pt.priceUsd)}</strong></span>` +
       holdersHtml +
       gapHtml;
+    readoutEl.querySelector('strong').textContent = pt.date;
+    hitRect.setAttribute('aria-valuetext', readoutEl.textContent);
   }
 
   updateReadout(points[points.length - 1]);
 
+  let selected = points.length - 1;
   function onPointerMove(evt) {
     const rect = svg.getBoundingClientRect();
     if (!rect.width) return;
     const svgX = ((evt.clientX - rect.left) / rect.width) * W;
     const ratio = Math.max(0, Math.min(1, (svgX - padL) / plotW));
     const idx = Math.round(ratio * (points.length - 1));
+    selectPoint(idx);
+  }
+
+  function selectPoint(idx) {
     const pt = points[idx];
     if (!pt) return;
-
+    selected = idx;
+    hitRect.setAttribute('aria-valuenow', String(idx + 1));
     const cx = xAt(idx);
     const cyP = yPrice(pt.priceUsd);
     crossLine.setAttribute('x1', cx);
@@ -930,10 +940,23 @@ export function renderExtractionCanyon({
   }
 
   function onPointerLeave() {
+    if (document.activeElement === hitRect) return;
+    selected = points.length - 1;
+    hitRect.setAttribute('aria-valuenow', String(points.length));
     crossGroup.setAttribute('opacity', '0');
     updateReadout(points[points.length - 1]);
   }
 
+  hitRect.addEventListener('focus', () => selectPoint(selected));
+  hitRect.addEventListener('blur', onPointerLeave);
+  hitRect.addEventListener('keydown', e => {
+    const last = points.length - 1;
+    const to = { Home: 0, End: last, ArrowLeft: selected - 1, ArrowRight: selected + 1 }[e.key];
+    if (!Number.isFinite(to)) return;
+    e.preventDefault();
+    selectPoint(Math.max(0, Math.min(last, to)));
+    crossPriceDot.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
   hitRect.addEventListener('pointermove', onPointerMove);
   hitRect.addEventListener('pointerdown', onPointerMove);
   hitRect.addEventListener('pointerleave', onPointerLeave);

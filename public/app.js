@@ -58,6 +58,7 @@ const state = {
   lastPublishedUrl: null,
   toastTimer: null,
   navSeq: 0,
+  plotSeq: 0,
 };
 
 // ============================================================================
@@ -83,9 +84,10 @@ function shortAddr(addr) {
 }
 
 function toPct(val) {
+  if (val == null) return null;
   const n = Number(val);
   if (!Number.isFinite(n)) return null;
-  return Math.abs(n) <= 1.0001 ? n * 100 : n;
+  return n * 100;
 }
 
 function formatSignedPct(val, decimals = 1) {
@@ -139,6 +141,7 @@ function setStatusBanner(text, type = 'loading') {
 function updateSlotPill(slot) {
   const el = $('slotValue');
   if (!el) return;
+  el.textContent = 'Slot unavailable';
   if (slot && Number.isFinite(Number(slot))) {
     el.textContent = `Solana slot #${Number(slot).toLocaleString('en-US')}`;
   }
@@ -214,55 +217,110 @@ function updateUrlState({ mint = null, wallet = null } = {}) {
 // Core Dossier Loader & Renderer
 // ============================================================================
 
-async function loadDossier(mintOrSymbol, { walletToPlot = null } = {}) {
+function beginLookup(label) {
   const reqSeq = ++state.navSeq;
-  showDossierView();
+  state.plotSeq++;
   state.walletOverlay = null;
   state.lastPublishedUrl = null;
-  $('plotWalletResult')?.classList.add('hidden');
-  const submitBtn = $('omniboxSubmit');
-  if (!state.currentDossier) {
-    setStatusBanner('Auditing live CoinGecko on-chain PnL & Solana Mainnet RPC…', 'loading');
-  } else if (submitBtn) {
-    submitBtn.textContent = 'Auditing…';
-    submitBtn.disabled = true;
-  }
+  $('plotWalletTray').classList.add('hidden');
+  $('plotWalletInput').value = '';
+  $('plotWalletResult').classList.add('hidden');
+  $('dossierView').classList.add('hidden');
+  $('dossierView').setAttribute('aria-busy', 'true');
+  $('walletView').classList.add('hidden');
+  $('slotValue').textContent = 'Checking Solana';
+  closeModal();
+  closeFactCheckDrawer();
+  setStatusBanner(label, 'loading');
+  return reqSeq;
+}
 
+function lookupError(message, retry) {
+  updateSlotPill(null);
+  setStatusBanner(message, 'error');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn-secondary';
+  btn.textContent = 'Retry';
+  btn.addEventListener('click', retry, { once: true });
+  $('statusBanner').append(' ', btn);
+}
+
+async function loadDossier(mintOrSymbol, { walletToPlot = null, detectWallet = false } = {}) {
+  const reqSeq = beginLookup('Checking pool trades and wallet coverage…');
   try {
-    const res = await fetch(`/api/dossier/${encodeURIComponent(mintOrSymbol)}`);
+    const res = await fetch(`/api/dossier/${encodeURIComponent(mintOrSymbol)}`, { signal: AbortSignal.timeout(16000) });
     const data = await res.json();
     if (reqSeq !== state.navSeq) return;
-    if (!res.ok) {
-      throw new Error(data?.error || `Audit failed (${res.status})`);
-    }
     const dossier = data?.dossier || data;
-    state.currentDossier = dossier;
-    state.currentMint = dossier.mint || mintOrSymbol;
-
-    setStatusBanner('');
-    if (submitBtn) {
-      submitBtn.textContent = 'Audit';
-      submitBtn.disabled = false;
+    if (detectWallet && (data?.code === 'WALLET_ACCOUNT' || dossier?.solanaAudit?.owner === '11111111111111111111111111111111')) {
+      return openWalletPaystub(mintOrSymbol);
     }
-    renderFlagshipRail();
+    if (!res.ok || !dossier?.token || !dossier?.mint) {
+      throw Error(res.status === 503 || res.status === 429
+        ? 'No market quote. Retry in a minute. For a wallet, type wallet: before the address.'
+        : 'No report for this address. Check the ticker or mint.');
+    }
+    if (BASE58_RE.test(mintOrSymbol) && dossier.mint !== mintOrSymbol) throw Error('Mint mismatch. Refresh the report.');
+    state.currentDossier = dossier;
+    state.currentMint = dossier.mint;
+    if (detectWallet) updateUrlState({ mint: state.currentMint });
+    setStatusBanner('');
+    showDossierView();
     renderDossier(dossier);
-
-    if (walletToPlot) {
-      $('plotWalletTray')?.classList.remove('hidden');
-      const input = $('plotWalletInput');
-      if (input) input.value = walletToPlot;
+    $('dossierView').setAttribute('aria-busy', 'false');
+    if (walletToPlot && dossier.scoreAvailable) {
+      $('plotWalletTray').classList.remove('hidden');
+      $('plotWalletInput').value = walletToPlot;
       await runPlotMyWallet(walletToPlot);
     }
     return dossier;
   } catch (err) {
     if (reqSeq !== state.navSeq) return null;
-    if (submitBtn) {
-      submitBtn.textContent = 'Audit';
-      submitBtn.disabled = false;
-    }
-    setStatusBanner(err?.message || 'Unable to load forensic dossier.', 'error');
+    $('dossierView').classList.add('hidden');
+    lookupError(err?.name === 'TimeoutError' ? 'This lookup timed out.' : err?.message || 'Unable to load report.',
+      () => loadDossier(mintOrSymbol, { walletToPlot, detectWallet }));
     return null;
   }
+}
+
+function formatUtc(date) {
+  const ms = Date.parse(date);
+  return Number.isFinite(ms) ? new Date(ms).toISOString().slice(5, 16).replace('T', ' ') + ' UTC' : 'Time unavailable';
+}
+
+function renderPoolFlow(market) {
+  const box = $('poolFlow');
+  if (!market) {
+    box.textContent = 'Market quote unavailable. ';
+    const retry = document.createElement('button');
+    retry.className = 'btn-secondary';
+    retry.type = 'button';
+    retry.textContent = 'Retry quote';
+    retry.addEventListener('click', () => loadDossier(state.currentMint));
+    box.appendChild(retry);
+    return;
+  }
+  const flow = market.flow;
+  const pool = BASE58_RE.test(market.topPoolAddress) ? market.topPoolAddress : null;
+  const source = pool
+    ? `<a href="https://www.geckoterminal.com/solana/pools/${encodeURIComponent(pool)}" target="_blank" rel="noopener noreferrer">Pool trades ↗</a>`
+    : 'CoinGecko';
+  const heading = `<div class="flow-heading">${source}<span class="mono">Quote ${formatUtc(market.fetchedAtUtc)}</span></div>`;
+  if (!flow || !(flow.buyUsd + flow.sellUsd > 0)) {
+    box.innerHTML = heading + '<span>Pool trades unavailable. A quote alone cannot show trading flow.</span>';
+    return;
+  }
+  const buyShare = Math.max(0, Math.min(100, 100 * flow.buyUsd / (flow.buyUsd + flow.sellUsd)));
+  const direction = flow.netUsd > 0 ? 'net buying' : flow.netUsd < 0 ? 'net selling' : 'net flow';
+  const count = Number(flow.buys) + Number(flow.sells);
+  const volume = formatUsdCompact(Math.abs(flow.netUsd));
+  box.innerHTML = heading + `
+    <div class="flow-summary"><strong>${volume} ${direction}</strong> across ${count} recent swaps</div>
+    <div class="flow-track" aria-hidden="true"><span style="width:${buyShare.toFixed(2)}%"></span></div>
+    <div class="flow-labels mono"><span>${Number(flow.buys)} buys · ${formatUsdCompact(flow.buyUsd)}</span>
+      <span>${Number(flow.sells)} sells · ${formatUsdCompact(flow.sellUsd)}</span></div>
+    <div class="flow-time">Swaps from ${formatUtc(flow.startUtc)} to ${formatUtc(flow.endUtc)}</div>`;
 }
 
 function renderDossier(dossier) {
@@ -278,10 +336,14 @@ function renderDossier(dossier) {
   const sym = String(token.symbol || shortAddr(dossier.mint)).replace(/^\$/, '');
   $('heroTicker').textContent = `$${sym}`;
   $('heroName').textContent = token.name || sym;
-  $('heroPrice').textContent = formatPriceCompact(token.priceUsd);
+  const tier = String(dossier.dataTier || 'PUBLIC_FALLBACK').toUpperCase();
+  const example = tier === 'SNAPSHOT_VERIFIED';
+  const scored = dossier.scoreAvailable === true;
+  const market = dossier.liveMarket || (dossier.marketLive ? { ...token, fetchedAtUtc: dossier.fetchedAtUtc } : null);
+  $('heroPrice').textContent = market?.priceUsd > 0 ? formatPriceCompact(market.priceUsd) : 'Quote unavailable';
 
   const deltaEl = $('heroDelta');
-  const chg = Number(token.priceChange24hPct);
+  const chg = Number(market?.priceChange24hPct ?? NaN);
   if (Number.isFinite(chg)) {
     const chgNorm = Math.abs(chg) < 0.05 ? 0 : chg;
     deltaEl.textContent = `${formatSignedPct(chgNorm, 1)} 24h`;
@@ -291,32 +353,26 @@ function renderDossier(dossier) {
     deltaEl.className = 'mono token-delta';
   }
 
-  $('heroFdv').textContent = token.fdvUsd ? `FDV ${formatUsdCompact(token.fdvUsd)}` : 'FDV —';
-
-  // Data Tier Pill + Flags
-  const tier = String(dossier.dataTier || 'PUBLIC_FALLBACK').toUpperCase();
-  const tierText =
-    tier === 'ANALYST'
-      ? 'Live CoinGecko Analyst + Solana RPC'
-      : tier === 'SNAPSHOT_VERIFIED'
-        ? 'Verified snapshot + live RPC'
-        : 'Public 300-trade preview';
-  const tierCls =
-    tier === 'ANALYST' ? 'tier-analyst' : tier === 'SNAPSHOT_VERIFIED' ? 'tier-snapshot' : 'tier-fallback';
-
-  const flags = (Array.isArray(dossier.flags) ? dossier.flags : [])
-    .filter((f) => !(tier === 'SNAPSHOT_VERIFIED' && String(f).toUpperCase() === 'SNAPSHOT_BACKED'))
-    .slice(0, 3);
-  $('heroTierBadges').innerHTML =
-    `<span class="tier-pill ${tierCls}" title="${esc(dossier.tierNote || '')}">${esc(tierText)}</span>` +
-    flags
-      .map((f) => `<span class="flag-pill">${esc(String(f).replace(/_/g, ' '))}</span>`)
-      .join('');
-
-  // 2. Declarative Serif Headline with clickable inline [1], [2], [3] chips
+  $('heroFdv').textContent = market?.fdvUsd ? `FDV ${formatUsdCompact(market.fdvUsd)}` : '';
+  renderPoolFlow(market);
+  const label = !scored ? 'Pool data only' : example ? 'Illustrative wallet history' : 'CoinGecko Analyst';
+  const cls = !scored ? 'tier-fallback' : example ? 'tier-snapshot' : 'tier-analyst';
+  $('heroTierBadges').innerHTML = `<span class="tier-pill ${cls}" title="${esc(dossier.tierNote || '')}">${label}</span>`;
+  $('scoreOrigin').textContent = example ? 'Example score' : 'Wallet score';
+  for (const el of document.querySelectorAll('#dossierView .verdict-stamp-wrap, #dossierView > :is(.kpi-strip, .canyon-section, .mirror-grid, .action-bar)')) {
+    el.classList.toggle('hidden', !scored);
+  }
   renderHeadline(dossier.headline);
-
-  // 3. Archival Verdict Stamp (Animation #2: 220ms stamp drop)
+  if (!scored) {
+    $('heroSubhead').textContent = 'A score needs trading history and holder cost basis. Recent swaps show volume only.';
+    return;
+  }
+  if (example) {
+    const title = $('heroHeadline');
+    // Older cached reports can lack the server-side disclosure.
+    if (!title.textContent.startsWith('Example · ')) title.prepend('Example · ');
+    $('heroSubhead').textContent = `Illustration dated ${String(dossier.fetchedAtUtc).slice(0, 10)}. The ledger and chart below use example wallets, separate from the pool above.`;
+  }
   const stamp = $('verdictStamp');
   const tone = verdict.tone || 'slate';
   stamp.className = `verdict-stamp tone-${tone}`;
@@ -338,7 +394,7 @@ function renderDossier(dossier) {
   kpiCor.className = `kpi-value mono ${corPct >= 65 ? 'tone-crimson' : corPct <= 35 ? 'tone-forest' : ''}`;
   const kpiCorCaption = $('kpiCorCaption');
   if (kpiCorCaption) {
-    kpiCorCaption.textContent = `${formatUsdCompact(metrics.top20RealizedUsd)} cashed out by non-bot winners`;
+    kpiCorCaption.textContent = `Weighted by ${formatUsdCompact(metrics.top20RealizedUsd)} in realized profit`;
   }
 
   const kpiHmo = $('kpiHmo');
@@ -346,19 +402,20 @@ function renderDossier(dossier) {
   kpiHmo.className = `kpi-value mono ${hmoPct >= 50 ? 'tone-amber' : ''}`;
   const kpiHmoCaption = $('kpiHmoCaption');
   if (kpiHmoCaption && capMeta) {
-    kpiHmoCaption.textContent = `${capMeta.auditedDexWhales} DEX whales audited · ${capMeta.cexTransferVaultsExcluded} CEX vaults excl.`;
+    kpiHmoCaption.textContent = `Costs covered by profits across ${capMeta.auditedDexWhales} wallets`;
   }
 
-  const holderStr = formatSignedPct(holderDelta, 1);
+  const shortHistory = dossier.flags?.includes('SHORT_HISTORY');
+  const holderStr = shortHistory ? '—' : formatSignedPct(holderDelta, 1);
   const kpiHolder = $('kpiRealized');
   kpiHolder.textContent = holderStr;
   kpiHolder.className = `kpi-value mono ${holderDelta > 15 ? 'tone-amber' : ''}`;
   const kpiHolderCaption = $('kpiHolderCaption');
   if (kpiHolderCaption) {
     kpiHolderCaption.textContent =
-      lcasPct != null
-        ? `30-day holder Δ · ${lcasPct.toFixed(0)}% late-crowd arrival`
-        : '30-day holder growth vs. late-crowd arrival';
+      !shortHistory && lcasPct != null
+        ? `${lcasPct.toFixed(0)}% of holder growth came late`
+        : 'Too few holder records to compare';
   }
 
   const kpiUws = $('kpiHolderUws');
@@ -369,8 +426,8 @@ function renderDossier(dossier) {
     const avgCost = Number(metrics.top40AvgCostUsd || 0);
     kpiUwsCaption.textContent =
       avgCost > 0
-        ? `Trapped below ${formatPriceCompact(avgCost)} avg DEX cost`
-        : 'Audited DEX whales trapped below weighted cost';
+        ? `Average purchase price ${formatPriceCompact(avgCost)}`
+        : 'Share of tracked value below purchase price';
   }
 
   // 5. Signature Exhibit A — The Extraction Canyon
@@ -424,7 +481,7 @@ function renderHeadline(headline) {
       })
       .join('');
   } else {
-    rawText = String(headline?.text || 'Auditing Solana harvest divergence and whale cost basis.');
+    rawText = String(headline?.text || 'Waiting for wallet history.');
   }
 
   const normalized = rawText.replace(/\s+\[(\d+)\]/g, '[$1]').replace(/\[(\d+)\]\s+([,.;:!?])/g, '[$1]$2');
@@ -437,7 +494,7 @@ function renderHeadline(headline) {
   sEl.textContent =
     headline?.subhead ||
     state.currentDossier?.verdict?.summary ||
-    'Deterministic forensics computed from CoinGecko on-chain PnL & Solana Mainnet RPC.';
+    'Wallet-level estimates based on available history.';
 }
 
 // ============================================================================
@@ -476,14 +533,15 @@ function renderWinnerLedger(dossier) {
         <div class="winner-row-top">
           <span class="winner-rank mono">#${idx + 1}</span>
           <div class="winner-id">
-            <a href="https://solscan.io/account/${encodeURIComponent(addr)}" target="_blank" rel="noopener noreferrer" class="winner-addr mono" title="Inspect wallet on Solscan">${esc(short)}</a>
+            ${dossier.dataTier === 'SNAPSHOT_VERIFIED' ? `<span class="winner-addr mono">Example ${idx + 1}</span>` :
+                `<a href="https://solscan.io/account/${encodeURIComponent(addr)}" target="_blank" rel="noopener noreferrer" class="winner-addr mono" title="Inspect wallet on Solscan">${esc(short)}</a>`}
             ${w.label ? `<span class="winner-tag">${esc(w.label)}</span>` : ''}
           </div>
           <div class="winner-nums mono">
             <span class="winner-realized-amt">${esc(formatUsdCompact(realized))}</span>
             <span class="winner-pct">${liqPct != null ? `${liqPct.toFixed(0)}% exited` : ''}</span>
           </div>
-          <button type="button" class="btn-pedigree" data-pedigree-wallet="${esc(addr)}">Pedigree</button>
+          <button type="button" class="btn-pedigree" data-pedigree-wallet="${esc(addr)}">${dossier.dataTier === 'SNAPSHOT_VERIFIED' ? 'Example details' : 'Pedigree'}</button>
         </div>
         <div class="winner-bar-track" title="Cashed out ${esc(formatUsdCompact(realized))} · Remaining ${esc(formatUsdCompact(unrealized))}">
           <div class="winner-bar-realized" style="width:${realW.toFixed(1)}%"></div>
@@ -524,6 +582,10 @@ async function handlePedigreeClick(wallet, btn) {
       state.pedigreeCache.set(wallet, ped);
     }
 
+    if (ped.dataTier === 'PUBLIC_FALLBACK') {
+      slot.textContent = 'Lifetime returns are unavailable for this wallet.';
+      return;
+    }
     const rawLabel =
       ped.pedigreeLabel ||
       ped.badge ||
@@ -543,7 +605,7 @@ async function handlePedigreeClick(wallet, btn) {
     slot.dataset.loaded = '1';
     slot.innerHTML = `<div class="pedigree-card">
       <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-        <span class="pedigree-badge ${badgeCls}">${esc(upper)}</span>
+        <span class="pedigree-badge ${badgeCls}">${ped.dataTier === 'SNAPSHOT_VERIFIED' ? 'Example · ' : ''}${esc(upper)}</span>
         <span class="mono"><strong>${esc(formatUsdCompact(totalPnl))}</strong> lifetime PnL</span>
         ${tokens > 0 ? `<span class="mono" style="color:#5C5852;">· ${esc(tokens)} tokens</span>` : ''}
       </div>
@@ -580,7 +642,7 @@ function renderCapTableStrip(dossier) {
   if (capTitleEl) {
     const auditedN = capMeta ? capMeta.auditedDexWhales : validWhales.length;
     const cexM = capMeta ? capMeta.cexTransferVaultsExcluded : 0;
-    capTitleEl.textContent = `Exhibit C: ${auditedN} DEX cost-basis whales audited · ${cexM} CEX/transfer vaults excluded`;
+    capTitleEl.textContent = `Exhibit C · ${auditedN} wallets with known costs · ${cexM} excluded`;
   }
 
   if (validWhales.length === 0 || nowPrice <= 0) {
@@ -775,16 +837,21 @@ function renderCapTableStrip(dossier) {
       stroke: '#FFFFFF',
       'stroke-width': 1.1,
       style: 'cursor:pointer;',
+      tabindex: 0,
+      'aria-label': 'Whale cost basis ' + formatPriceCompact(h.avgBuyUsd),
     });
 
-    circle.addEventListener('pointerenter', () => {
+    const inspect = () => {
       if (!readout) return;
       const prrPct = toPct(h.prr);
       const status = isUnderwater ? 'Underwater' : prrPct >= 80 ? 'House Money' : 'In Profit';
       readout.textContent = `${h.shortWallet || shortAddr(h.wallet)} · Avg ${formatPriceCompact(h.avgBuyUsd)} · ${formatUsdCompact(h.valueUsd)} (${status})`;
-    });
+    };
+    circle.addEventListener('pointerenter', inspect);
+    circle.addEventListener('focus', inspect);
+    circle.addEventListener('click', inspect);
     circle.addEventListener('pointerleave', () => {
-      if (readout) readout.textContent = 'Hover a whale dot';
+      if (readout) readout.textContent = 'Choose a whale dot';
     });
 
     svg.appendChild(circle);
@@ -804,6 +871,10 @@ function renderFinePrintStrip(dossier) {
   const excluded = Array.isArray(dossier?.paystub?.excludedAccounts) ? dossier.paystub.excludedAccounts : [];
   const badges = [];
 
+  if (!audit.exists || !audit.supplyRaw || !['spl-token', 'spl-token-2022'].includes(audit.program)) {
+    strip.textContent = 'Mint and freeze permissions could not be confirmed.';
+    return;
+  }
   const progLabel = audit.isToken2022 ? 'Token-2022' : 'SPL Token';
   badges.push(`<span class="fp-badge ${audit.isToken2022 ? 'warn' : 'ok'}">${esc(progLabel)}</span>`);
 
@@ -849,7 +920,7 @@ function renderOnChainReceipts(dossier) {
 
   if (receipts.length === 0) {
     list.innerHTML = `<div class="receipts-empty">
-      <span>No on-chain SPL Memo receipts stamped for this mint yet.</span>
+      <span>${audit.referenceKey ? 'No receipts returned in this lookup.' : 'Receipt history is unavailable.'}</span>
       <button type="button" class="btn-cobalt" id="btnEmptyStamp">Stamp via Blink</button>
     </div>`;
     $('btnEmptyStamp')?.addEventListener('click', openBlinkModal);
@@ -860,7 +931,7 @@ function renderOnChainReceipts(dossier) {
     .slice(0, 5)
     .map((r) => {
       const isCounter = String(r.kind || '').toLowerCase().includes('counter') || String(r.memo || '').includes('WGP1C');
-      const url = r.solscanUrl || (r.signature ? `https://solscan.io/tx/${encodeURIComponent(r.signature)}` : '#');
+      const url = r.signature ? `https://solscan.io/tx/${encodeURIComponent(r.signature)}` : '#';
       return `<div class="receipt-item">
         <div class="receipt-item-head">
           <span class="receipt-kind ${isCounter ? 'counter' : ''}">${isCounter ? 'COUNTER-CLAIM' : 'FACT-STAMP'}</span>
@@ -869,7 +940,7 @@ function renderOnChainReceipts(dossier) {
             <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(shortAddr(r.signature || 'tx'))} ↗</a>
           </span>
         </div>
-        <div class="receipt-memo">${esc(r.authorNote || r.memo || 'Verified SPL Memo receipt')}</div>
+        <div class="receipt-memo">${esc(r.authorNote || r.memo || 'SPL Memo receipt')}</div>
       </div>`;
     })
     .join('');
@@ -904,7 +975,7 @@ function renderFactCheckDrawer(dossier) {
                 <div class="citation-endpoint">Endpoint: ${esc(c.endpoint)}</div>
                 <div>Source: ${esc(c.source)} · UTC: ${esc(c.fetchedAtUtc)}${c.slot ? ` · Slot #${esc(c.slot)}` : ''}</div>
                 ${c.notes ? `<div>Note: ${esc(c.notes)}</div>` : ''}
-                ${c.externalUrl ? `<a class="citation-link" href="${esc(c.externalUrl)}" target="_blank" rel="noopener noreferrer">Verify Externally ↗</a>` : ''}
+                ${/^https:\/\//i.test(c.externalUrl) ? `<a class="citation-link" href="${esc(c.externalUrl)}" target="_blank" rel="noopener noreferrer">Verify Externally ↗</a>` : ''}
               </div>
             </li>`;
           })
@@ -925,9 +996,9 @@ function renderFactCheckDrawer(dossier) {
         ${excluded
           .map(
             (ex) => `<tr>
-            <td class="mono"><a href="https://solscan.io/account/${encodeURIComponent(ex.wallet)}" target="_blank" rel="noopener noreferrer">${esc(ex.shortWallet || shortAddr(ex.wallet))}</a></td>
-            <td class="mono">${esc(ex.reason)}</td>
-            <td>${esc(ex.programName || '—')}</td>
+            <td class="mono" data-label="Account">${dossier.dataTier === 'SNAPSHOT_VERIFIED' ? 'Example' : `<a href="https://solscan.io/account/${encodeURIComponent(ex.wallet)}" target="_blank" rel="noopener noreferrer">${esc(ex.shortWallet || shortAddr(ex.wallet))}</a>`}</td>
+            <td class="mono" data-label="Reason">${esc(ex.reason)}</td>
+            <td data-label="Program">${esc(ex.programName || '—')}</td>
           </tr>`
           )
           .join('')}
@@ -942,7 +1013,7 @@ function renderFactCheckDrawer(dossier) {
   const tel = dossier?.telemetry || {};
   digestCard.innerHTML = `
     <div><strong>Report SHA-256:</strong> ${esc(dossier.digestSha256 || '—')}</div>
-    <div><strong>Data Tier:</strong> ${esc(dossier.dataTier || '—')} · <strong>Subrequests:</strong> ${esc(tel.subrequests ?? '—')}</div>
+    <div><strong>Data:</strong> ${dossier.dataTier === 'SNAPSHOT_VERIFIED' ? 'Example wallet history' : esc(dossier.dataTier || '—')} · <strong>Subrequests:</strong> ${esc(tel.subrequests ?? '—')}</div>
     <div><strong>Fetched UTC:</strong> ${esc(dossier.fetchedAtUtc || '—')}</div>
     <div style="margin-top:4px;"><button type="button" class="btn-pedigree" id="btnCopySha">Copy SHA-256</button></div>
   `;
@@ -961,8 +1032,10 @@ function openFactCheckDrawer(citeIndex = null, focusSection = null) {
   const backdrop = $('drawerBackdrop');
   if (!drawer || !backdrop) return;
   drawer.classList.add('open');
+  state.returnFocus = document.activeElement;
   drawer.setAttribute('aria-hidden', 'false');
   backdrop.classList.remove('hidden');
+  $('btnCloseDrawer').focus();
 
   if (focusSection === 'hygiene') {
     $('hygieneTableWrap')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -984,6 +1057,7 @@ function closeFactCheckDrawer() {
   const drawer = $('factDrawer');
   const backdrop = $('drawerBackdrop');
   if (!drawer || !backdrop) return;
+  if (drawer.classList.contains('open')) state.returnFocus?.focus?.();
   drawer.classList.remove('open');
   drawer.setAttribute('aria-hidden', 'true');
   backdrop.classList.add('hidden');
@@ -997,17 +1071,20 @@ function openModal(kicker, title, html) {
   $('modalKicker').textContent = kicker;
   $('modalTitle').textContent = title;
   $('modalBody').innerHTML = html;
+  if ($('modalBackdrop').classList.contains('hidden')) state.modalFocus = document.activeElement;
   $('modalBackdrop').classList.remove('hidden');
+  $('btnCloseModal').focus();
 }
 
 function closeModal() {
+  if (!$('modalBackdrop').classList.contains('hidden')) state.modalFocus?.focus?.();
   $('modalBackdrop').classList.add('hidden');
 }
 
 async function handleExportPngModal() {
   const dossier = state.currentDossier;
   if (!dossier) return;
-  openModal('WHOGOTPAID MEDIA STUDIO', '1200×630 Forensic Evidence Card', '<p style="color:#5C5852;">Rendering 2× Retina newsprint PNG…</p>');
+  openModal('WHO GOT PAID', '1200×630 Forensic Evidence Card', '<p style="color:#5C5852;">Rendering 2× Retina newsprint PNG…</p>');
 
   try {
     const card = await renderEvidenceCardPng(dossier, {
@@ -1015,11 +1092,12 @@ async function handleExportPngModal() {
         ? state.lastPublishedUrl.replace(/^https?:\/\//, '')
         : `${PUBLIC_BASE_URL.replace(/^https?:\/\//, '')}/?mint=${shortAddr(dossier.mint)}`,
     });
+    if (state.currentDossier !== dossier || $('modalBackdrop').classList.contains('hidden')) return;
     const kb = (card.bytes / 1024).toFixed(1);
     const sym = String(dossier?.token?.symbol || 'token').toLowerCase().replace(/[^a-z0-9]/g, '');
 
     openModal(
-      'WHOGOTPAID MEDIA STUDIO',
+      'WHO GOT PAID',
       `1200×630 Forensic Evidence Card (${kb} KB)`,
       `
         <img class="evidence-preview-img" src="${card.dataUrl}" alt="1200x630 Evidence Card Preview" />
@@ -1029,7 +1107,7 @@ async function handleExportPngModal() {
           <button type="button" class="btn-cobalt" id="modalShareX">Copy PNG &amp; Share to X</button>
         </div>
         <p style="margin:0;font-size:0.75rem;color:#5C5852;">
-          Rendered client-side at 2× Retina (2400×1260 → 1200×630 PNG · 0ms server CPU) with CoinGecko attribution &amp; report digest.
+          Created in this browser. The report digest appears below the chart.
         </p>
       `
     );
@@ -1044,7 +1122,7 @@ async function handleExportPngModal() {
     });
     $('modalShareX')?.addEventListener('click', () => shareToXWithCard(card.blob));
   } catch (err) {
-    openModal('WHOGOTPAID MEDIA STUDIO', 'Export Error', `<p style="color:#C42B2B;">${esc(err?.message || 'Canvas PNG render failed')}</p>`);
+    openModal('WHO GOT PAID', 'Export Error', `<p style="color:#C42B2B;">${esc(err?.message || 'Canvas PNG render failed')}</p>`);
   }
 }
 
@@ -1072,7 +1150,9 @@ async function shareToXWithCard(preRenderedBlob = null) {
   const hds = Math.round(Number(dossier?.verdict?.hds ?? dossier?.metrics?.hds ?? 0));
   const cleanHead = String(dossier?.headline?.text || '').replace(/\[\d+\]/g, '').trim();
   const shareUrl = state.lastPublishedUrl || `${window.location.origin}/?mint=${encodeURIComponent(dossier.mint)}`;
-  const tweetText = `${sym} — ${verdict} (HDS ${hds}/100)\n\n${cleanHead}\n\nAudit via @WhoGotPaid · Data provided by CoinGecko`;
+  const prefix = dossier.dataTier === 'SNAPSHOT_VERIFIED' ? 'Illustrative wallet example · ' : '';
+  const tweetText = `${prefix}${sym} · ${verdict} (HDS ${hds}/100)\n\n${cleanHead}\n\nWhoGotPaid · Market data by CoinGecko`;
+  if (state.currentDossier !== dossier) return;
   const intent = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}&url=${encodeURIComponent(shareUrl)}`;
 
   showToast(copied ? 'Card copied! Paste (Ctrl+V) in X' : 'Opening X composer — download PNG to attach card');
@@ -1082,14 +1162,17 @@ async function shareToXWithCard(preRenderedBlob = null) {
 async function handlePublishPermalink() {
   const dossier = state.currentDossier;
   if (!dossier) return;
-  openModal('PERMALINK PUBLISHER', 'Publishing Verifiable Permalink…', '<p style="color:#5C5852;">Generating 1200×630 Evidence PNG and publishing deduplicated OG card…</p>');
+  openModal('PERMALINK PUBLISHER', 'Preparing share link…', '<p style="color:#5C5852;">Saving a 1200×630 PNG for this link…</p>');
 
   try {
     const card = await renderEvidenceCardPng(dossier);
+    if (state.currentDossier !== dossier || $('modalBackdrop').classList.contains('hidden')) return;
     const payload = {
       mint: dossier.mint,
       pngBase64: card.base64,
       dossierSummary: {
+        dataTier: dossier.dataTier,
+        scoreAvailable: dossier.scoreAvailable,
         symbol: dossier.token?.symbol,
         name: dossier.token?.name,
         token: dossier.token,
@@ -1108,6 +1191,8 @@ async function handlePublishPermalink() {
     const out = await res.json();
     if (!res.ok) throw new Error(out?.error || `Publish failed (${res.status})`);
 
+    if (state.currentDossier !== dossier || $('modalBackdrop').classList.contains('hidden')) return;
+    if (new URL(out.permalinkUrl, location.href).origin !== location.origin) throw Error('Check the permalink host.');
     state.lastPublishedUrl = out.permalinkUrl;
     openModal(
       'VERIFIABLE PERMALINK READY',
@@ -1146,10 +1231,10 @@ function openBlinkModal() {
 
   openModal(
     'SOLANA ACTIONS v2.1.3 BLINK',
-    `Stamp $${sym} Forensic Receipt On-Chain`,
+    `Stamp $${sym} ${dossier.dataTier === 'SNAPSHOT_VERIFIED' ? 'example' : 'report'} on Solana`,
     `
       <p style="margin:0;font-size:0.875rem;color:#5C5852;">
-        Anchor this dossier's SHA-256 digest onto Solana Mainnet via <strong>SPL Memo v2</strong> (0 SOL protocol fee — standard Solana network fee only) with a deterministic read-only reference key so it automatically appears in the Zero-DB ledger.
+        Record a digest prefix in a Solana Mainnet memo. Standard network fees apply. ${dossier.dataTier === 'SNAPSHOT_VERIFIED' ? 'The memo identifies this report as an illustrative example.' : ''}
       </p>
 
       <div class="modal-actions">
@@ -1205,12 +1290,6 @@ async function triggerWalletBlinkSign(mode, note) {
     statusEl.textContent = `Preparing unsigned SPL Memo transaction for ${shortAddr(pubkey)}…`;
     const params = new URLSearchParams({
       mode,
-      symbol: dossier.token?.symbol || '',
-      verdict: dossier.verdict?.code || '',
-      hds: String(Math.round(Number(dossier.verdict?.hds ?? dossier.metrics?.hds ?? 0))),
-      cor: String(dossier.metrics?.cor ?? 0),
-      hmo: String(dossier.metrics?.hmo ?? 0),
-      slot: String(dossier.solanaAudit?.slot ?? 0),
       sha: String(dossier.digestSha256 || '').slice(0, 12),
     });
     if (mode === 'counter' && note) params.set('note', note);
@@ -1230,6 +1309,8 @@ async function triggerWalletBlinkSign(mode, note) {
     const txBytes = new Uint8Array(rawBin.length);
     for (let i = 0; i < rawBin.length; i++) txBytes[i] = rawBin.charCodeAt(i);
 
+    if (!statusEl.isConnected || $('modalBackdrop').classList.contains('hidden') ||
+        state.currentDossier !== dossier || provider.publicKey?.toString?.() !== pubkey) return;
     if (typeof provider.request === 'function') {
       statusEl.textContent = `${actionData.message}\nRequesting wallet signature…`;
       const result = await provider.request({
@@ -1237,8 +1318,11 @@ async function triggerWalletBlinkSign(mode, note) {
         params: { message: actionData.transaction },
       });
       const sig = result?.signature || result;
-      statusEl.textContent = `Signed & broadcast! Signature: ${sig}\nVerify on Solscan: https://solscan.io/tx/${sig}`;
-      showToast('On-chain SPL Memo stamped!');
+      if (typeof sig !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{64,96}$/.test(sig)) {
+        throw Error('The wallet did not return a transaction signature.');
+      }
+      statusEl.textContent = `Wallet returned signature: ${sig}\nVerify on Solscan: https://solscan.io/tx/${sig}`;
+      showToast('Check confirmation on Solscan.');
     } else {
       statusEl.textContent = `${actionData.message}\nPrepared ${txBytes.length}-byte unsigned Legacy SPL Memo transaction. Open on dial.to to submit via any Blink-compatible wallet.`;
     }
@@ -1261,13 +1345,13 @@ function openEmbedModal() {
 
   openModal(
     'EMBEDDABLE BROADSHEET WIDGET',
-    `Embed $${sym} Live Forensic Card`,
+    `Embed $${sym} report`,
     `
       <div style="background:#FFFFFF;border:1px solid #DDD6C9;padding:12px;text-align:center;">
-        <img src="/api/widget/${encodeURIComponent(mint)}.svg" alt="Live SVG Widget Preview" style="max-width:100%;height:auto;" />
+        <img src="/api/widget/${encodeURIComponent(mint)}.svg" alt="SVG report preview" style="max-width:100%;height:auto;" />
       </div>
       <div class="modal-field">
-        <label>Lightweight Live SVG Badge (&lt;img&gt; — Substack, GitHub, Blogs)</label>
+        <label>SVG badge (&lt;img&gt; — Substack, GitHub, Blogs)</label>
         <div class="code-block">${esc(imgSnippet)}</div>
         <div class="modal-actions"><button type="button" class="btn-primary" id="btnCopyImgEmbed">Copy &lt;img&gt; Snippet</button></div>
       </div>
@@ -1296,12 +1380,15 @@ async function runPlotMyWallet(walletAddr) {
     return;
   }
 
+  const generation = ++state.plotSeq;
+  const current = () => generation === state.plotSeq && state.currentDossier === dossier;
   const resEl = $('plotWalletResult');
   resEl.classList.remove('hidden');
   resEl.innerHTML = '<span>Querying wallet cost basis against this token…</span>';
 
   try {
     const out = await fetchPlotMyWallet(clean, dossier);
+    if (!current()) return;
     state.walletOverlay = out.overlay;
     resEl.innerHTML = out.summaryHtml;
     renderExtractionCanyon({
@@ -1314,6 +1401,7 @@ async function runPlotMyWallet(walletAddr) {
       showToast('Pinned "YOU BOUGHT HERE" on The Extraction Canyon!');
     }
   } catch (err) {
+    if (!current()) return;
     resEl.innerHTML = `<span style="color:#C42B2B;">${esc(err?.message || 'Wallet lookup failed')}</span>`;
   }
 }
@@ -1324,7 +1412,7 @@ async function openWalletPaystub(walletAddr, { skipPushState = false } = {}) {
     showToast('Invalid Solana wallet address.');
     return;
   }
-  const reqSeq = ++state.navSeq;
+  const reqSeq = beginLookup('Checking wallet history…');
   showWalletView();
   if (!skipPushState) updateUrlState({ wallet: clean });
   setStatusBanner('');
@@ -1332,11 +1420,11 @@ async function openWalletPaystub(walletAddr, { skipPushState = false } = {}) {
   try {
     await renderWalletPaystubView({
       containerEl: $('walletView'),
+      isCurrent: () => reqSeq === state.navSeq,
       wallet: clean,
       onBackToDossier: () => {
         updateUrlState({ mint: state.currentMint });
-        if (state.currentDossier) showDossierView();
-        else loadDossier(state.currentMint);
+        loadDossier(state.currentMint);
       },
       onInspectMint: (mint) => {
         updateUrlState({ mint });
@@ -1348,10 +1436,10 @@ async function openWalletPaystub(walletAddr, { skipPushState = false } = {}) {
       },
       onUpdateSlot: updateSlotPill,
     });
-    if (reqSeq !== state.navSeq) return;
   } catch (err) {
     if (reqSeq !== state.navSeq) return;
-    setStatusBanner(err?.message || 'Unable to load wallet paystub.', 'error');
+    $('walletView').classList.add('hidden');
+    lookupError('Wallet history is unavailable.', () => openWalletPaystub(clean, { skipPushState: true }));
   }
 }
 
@@ -1388,35 +1476,7 @@ async function handleOmniboxSubmit(rawInput) {
   }
 
   // Probe as Token Mint first; if RPC confirms it is not a token mint (e.g. System EOA wallet), auto-route to Wallet Paystub!
-  const reqSeq = ++state.navSeq;
-  setStatusBanner('Detecting Solana Mint vs. Personal Wallet…', 'loading');
-  try {
-    const res = await fetch(`/api/dossier/${encodeURIComponent(clean)}`);
-    const data = await res.json();
-    if (reqSeq !== state.navSeq) return;
-    const dossier = data?.dossier || data;
-    const isLikelyWallet =
-      !res.ok ||
-      dossier?.solanaAudit?.owner === '11111111111111111111111111111111' ||
-      (dossier?.solanaAudit?.program === 'unknown' &&
-        Number(dossier?.token?.priceUsd || 0) <= 0 &&
-        (!Array.isArray(dossier?.paystub?.topWinners) || dossier.paystub.topWinners.length === 0));
-
-    if (isLikelyWallet) {
-      return openWalletPaystub(clean);
-    }
-
-    state.currentDossier = dossier;
-    state.currentMint = dossier.mint || clean;
-    state.walletOverlay = null;
-    showDossierView();
-    setStatusBanner('');
-    updateUrlState({ mint: state.currentMint });
-    renderDossier(dossier);
-  } catch {
-    if (reqSeq !== state.navSeq) return;
-    return openWalletPaystub(clean);
-  }
+  return loadDossier(clean, { detectWallet: true });
 }
 
 // ============================================================================
@@ -1472,7 +1532,9 @@ function bindEvents() {
     else showToast('Paste a Solana wallet address first.');
   });
 
+  $('plotWalletInput')?.addEventListener('input', () => { state.plotSeq++; });
   $('plotWalletClear')?.addEventListener('click', () => {
+    state.plotSeq++;
     state.walletOverlay = null;
     const inp = $('plotWalletInput');
     if (inp) inp.value = '';

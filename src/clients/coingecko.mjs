@@ -7,6 +7,9 @@
 
 import {
   DATA_TIERS,
+  FLAGSHIPS,
+  KNOWN_SOLANA_TICKERS,
+  InputValidationError,
   SOLANA_CONSTANTS,
   assertValidSolanaAddress,
   roundTo,
@@ -75,12 +78,58 @@ async function fetchJson(url, { headers = {}, subrequestCounter, timeoutMs = 900
     } catch {
       body = null;
     }
-    return { ok: res.ok, status, body };
+    return { ok: res.ok, status, body, retryAfter: res.headers?.get('retry-after') };
   } catch (err) {
     return { ok: false, status: 0, body: null, error: err?.message || 'FETCH_ERROR' };
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+// Only cache public JSON. Never mix a keyed request or paid response into this cache.
+const publicClients = new WeakMap();
+async function publicJson(url, options) {
+  let client = publicClients.get(fetch);
+  if (!client) {
+    client = { quota: new Map(), cache: new Map() };
+    publicClients.set(fetch, client);
+  }
+  const host = new URL(url).hostname;
+  const cached = client.cache.get(url);
+  if (cached?.expiresAt > Date.now()) return cached.response;
+  if (client.quota.get(host) > Date.now()) return { ok: false, status: 429 };
+  const response = await fetchJson(url, { ...options, timeoutMs: 4800 });
+  if (response.status === 429) {
+    const retry = response.retryAfter;
+    const pause = /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
+    client.quota.set(host, Date.now() + (Number.isFinite(pause) && pause > 0 ? pause : 30000));
+  }
+  if (response.ok && response.body) {
+    if (client.cache.size >= 48) client.cache.delete(client.cache.keys().next().value);
+    response.fetchedAtUtc = new Date().toISOString();
+    client.cache.set(url, { response, expiresAt: Date.now() + 30000 });
+  }
+  return response;
+}
+
+const publicMints = [...new Set([...FLAGSHIPS.map(f => f.mint), ...Object.values(KNOWN_SOLANA_TICKERS)])];
+async function publicQuote(mint, subrequestCounter) {
+  if (!publicMints.includes(mint)) return null;
+  const params = new URLSearchParams({
+    contract_addresses: publicMints.join(','), vs_currencies: 'usd',
+    include_24hr_change: 'true', include_last_updated_at: 'true',
+  });
+  const res = await publicJson('https://api.coingecko.com/api/v3/simple/token_price/solana?' + params, { subrequestCounter });
+  const row = res.ok ? res.body?.[mint] : null;
+  const time = parseTimestampSec(row?.last_updated_at) * 1000;
+  if (!(num(row?.usd) > 0) || !time || time < Date.now() - 600000 || time > Date.now() + 30000) return null;
+  const asset = FLAGSHIPS.find(f => f.mint === mint);
+  const symbol = asset?.symbol || Object.keys(KNOWN_SOLANA_TICKERS).find(k => KNOWN_SOLANA_TICKERS[k] === mint);
+  return {
+    mint, symbol, name: asset?.name || symbol, priceUsd: num(row.usd),
+    priceChange24hPct: row.usd_24h_change == null ? null : num(row.usd_24h_change, null),
+    source: 'CoinGecko', fetchedAtUtc: new Date(time).toISOString(),
+  };
 }
 
 function parseTokenAndTopPool(payload, fallbackMint) {
@@ -93,11 +142,13 @@ function parseTokenAndTopPool(payload, fallbackMint) {
   const poolAttrs = topPool?.attributes || {};
   const dexId = topPool?.relationships?.dex?.data?.id || null;
 
-  const priceUsd = num(attrs.price_usd ?? poolAttrs.base_token_price_usd ?? poolAttrs.token_price_usd, 0);
+  const base = topPool?.relationships?.base_token?.data?.id?.replace(/^solana_/, '');
+  const isBase = base === (attrs.address || fallbackMint);
+  const priceUsd = num(attrs.price_usd ?? (isBase ? poolAttrs.base_token_price_usd : null), 0);
   const fdvUsd = num(attrs.fdv_usd ?? poolAttrs.fdv_usd, 0);
   const marketCapUsd = num(attrs.market_cap_usd ?? poolAttrs.market_cap_usd, 0);
   const volume24hUsd = num(attrs.volume_usd?.h24 ?? poolAttrs.volume_usd?.h24, 0);
-  const priceChange24hPct = num(poolAttrs.price_change_percentage?.h24, 0);
+  const priceChange24hPct = !isBase || poolAttrs.price_change_percentage?.h24 == null ? null : num(poolAttrs.price_change_percentage.h24, null);
 
   return {
     symbol: attrs.symbol || 'UNKNOWN',
@@ -299,252 +350,88 @@ function parseLiquidityEvents(payload, dexId) {
     .filter(Boolean);
 }
 
-/**
- * Derives honest short-window preview trader flows from up to 300 live GeckoTerminal trades.
- * Never fabricates lifetime PnL: realizedUsd is only computed on matched round-trip volume
- * within the 300-trade window.
- */
-function derivePreviewTradersFromTrades(tradesPayload, mint, currentPriceUsd) {
-  const items = Array.isArray(tradesPayload?.data) ? tradesPayload.data : [];
-  const byWallet = new Map();
-
-  for (const item of items) {
-    const a = item?.attributes || {};
-    const wallet = String(a.tx_from_address || '').trim();
-    if (!wallet) continue;
-    const kind = String(a.kind || '').toLowerCase();
-    const volUsd = Math.max(0, num(a.volume_in_usd, 0));
-    if (volUsd <= 0) continue;
-
-    let entry = byWallet.get(wallet);
-    if (!entry) {
-      entry = {
-        wallet,
-        shortWallet: shortAddress(wallet),
-        label: null,
-        boughtTokens: 0,
-        soldTokens: 0,
-        boughtUsd: 0,
-        soldUsd: 0,
-        buyCount: 0,
-        sellCount: 0,
-      };
-      byWallet.set(wallet, entry);
-    }
-
-    const fromAddr = String(a.from_token_address || '');
-    const toAddr = String(a.to_token_address || '');
-    const fromAmt = Math.max(0, num(a.from_token_amount, 0));
-    const toAmt = Math.max(0, num(a.to_token_amount, 0));
-
-    if (kind === 'buy' || toAddr === mint) {
-      const tokAmt = toAddr === mint ? toAmt : currentPriceUsd > 0 ? volUsd / currentPriceUsd : 0;
-      entry.boughtTokens += tokAmt;
-      entry.boughtUsd += volUsd;
-      entry.buyCount += 1;
-    } else if (kind === 'sell' || fromAddr === mint) {
-      const tokAmt = fromAddr === mint ? fromAmt : currentPriceUsd > 0 ? volUsd / currentPriceUsd : 0;
-      entry.soldTokens += tokAmt;
-      entry.soldUsd += volUsd;
-      entry.sellCount += 1;
-    }
+// Summarize actual swaps, never trading profits. Direction is relative to the requested
+// mint, which can be the quote side of a pool. A transaction may contain several swaps.
+export function summarizePoolFlow(body, mint) {
+  const seen = new Set();
+  let buys = 0, sells = 0, buyUsd = 0, sellUsd = 0, start = Infinity, end = 0;
+  for (const row of (Array.isArray(body?.data) ? body.data : []).slice(0, 300)) {
+    const a = row?.attributes;
+    if (!a || (row.id && seen.has(row.id))) continue;
+    const buy = a.to_token_address === mint;
+    const sell = a.from_token_address === mint;
+    const amount = num(a.volume_in_usd, 0);
+    const stamp = Date.parse(a.block_timestamp);
+    if (buy === sell || amount <= 0 || !Number.isFinite(stamp)) continue;
+    if (row.id) seen.add(row.id);
+    if (buy) { buys++; buyUsd += amount; }
+    else { sells++; sellUsd += amount; }
+    start = Math.min(start, stamp);
+    end = Math.max(end, stamp);
   }
-
-  return Array.from(byWallet.values())
-    .map((e) => {
-      const avgBuyUsd = e.boughtTokens > 0 ? e.boughtUsd / e.boughtTokens : 0;
-      const avgSellUsd = e.soldTokens > 0 ? e.soldUsd / e.soldTokens : 0;
-      // Only calculate matched intra-window realized profit (never fabricate lifetime cost basis)
-      const matchedTokens = Math.min(e.boughtTokens, e.soldTokens);
-      const realizedUsd =
-        matchedTokens > 0 && avgBuyUsd > 0 && avgSellUsd > 0
-          ? matchedTokens * (avgSellUsd - avgBuyUsd)
-          : 0;
-      const netRemainingTokens = Math.max(0, e.boughtTokens - e.soldTokens);
-      const unrealizedUsd =
-        netRemainingTokens > 0 && avgBuyUsd > 0 && currentPriceUsd > 0
-          ? netRemainingTokens * (currentPriceUsd - avgBuyUsd)
-          : 0;
-
-      return {
-        wallet: e.wallet,
-        shortWallet: e.shortWallet,
-        label: null,
-        boughtTokens: e.boughtTokens,
-        soldTokens: e.soldTokens,
-        boughtUsd: roundTo(e.boughtUsd, 2),
-        soldUsd: roundTo(e.soldUsd, 2),
-        realizedUsd: roundTo(realizedUsd, 2),
-        unrealizedUsd: roundTo(unrealizedUsd, 2),
-        avgBuyUsd,
-        avgSellUsd,
-        remainingTokens: netRemainingTokens,
-        remainingUsd: roundTo(netRemainingTokens * currentPriceUsd, 2),
-        buyCount: e.buyCount,
-        sellCount: e.sellCount,
-      };
-    })
-    .sort((a, b) => b.boughtUsd + b.soldUsd - (a.boughtUsd + a.soldUsd))
-    .slice(0, 20);
-}
-
-/**
- * Overlays live GeckoTerminal market data & OHLCV onto a curated flagship snapshot.
- */
-function overlayLiveMarketOntoFlagship(snapshot, liveToken, liveOhlcv) {
-  const token = {
-    ...snapshot.token,
-    ...(liveToken?.priceUsd > 0 ? { priceUsd: liveToken.priceUsd } : {}),
-    ...(liveToken?.fdvUsd > 0 ? { fdvUsd: liveToken.fdvUsd } : {}),
-    ...(liveToken?.marketCapUsd > 0 ? { marketCapUsd: liveToken.marketCapUsd } : {}),
-    ...(liveToken?.volume24hUsd > 0 ? { volume24hUsd: liveToken.volume24hUsd } : {}),
-    ...(liveToken?.priceChange24hPct ? { priceChange24hPct: liveToken.priceChange24hPct } : {}),
-    ...(liveToken?.topPoolAddress ? { topPoolAddress: liveToken.topPoolAddress } : {}),
-    ...(liveToken?.topPoolDexId ? { topPoolDexId: liveToken.topPoolDexId } : {}),
-    ...(liveToken?.imageUrl ? { imageUrl: liveToken.imageUrl } : {}),
-  };
-
-  let ohlcv = snapshot.ohlcv;
-  let holdersChart = snapshot.holdersChart;
-
-  if (Array.isArray(liveOhlcv) && liveOhlcv.length >= 2) {
-    ohlcv = liveOhlcv;
-    // Align snapshot 30-day holder trajectory onto the exact live OHLCV dates
-    const srcH = snapshot.holdersChart;
-    if (srcH.length >= 2) {
-      holdersChart = liveOhlcv.map((c, idx) => {
-        const mappedIdx = Math.min(
-          srcH.length - 1,
-          Math.round((idx / Math.max(liveOhlcv.length - 1, 1)) * (srcH.length - 1))
-        );
-        return {
-          timestamp: c.timestamp,
-          date: c.date,
-          holderCount: srcH[mappedIdx].holderCount,
-        };
-      });
-    }
-  }
-
-  // Revalue holder balances at live spot price while keeping verified cost basis & realized PnL
-  const topHolders = snapshot.topHolders.map((h) => ({
-    ...h,
-    valueUsd: h.balanceTokens * token.priceUsd,
-    unrealizedUsd:
-      h.avgBuyUsd != null ? h.balanceTokens * (token.priceUsd - h.avgBuyUsd) : h.unrealizedUsd,
-  }));
-
-  const flags = Array.from(new Set([...(snapshot.flags || []), 'SNAPSHOT_BACKED']));
-
+  if (!buys && !sells) return null;
   return {
-    token,
-    topHolders,
-    topTraders: snapshot.topTraders,
-    holdersChart,
-    ohlcv,
-    liquidityEvents: snapshot.liquidityEvents || [],
-    excludedAccounts: snapshot.excludedAccounts || [],
-    dataTier: DATA_TIERS.SNAPSHOT_VERIFIED,
-    tierNote:
-      'Live GeckoTerminal spot market data and 30-day OHLCV overlaid onto a pre-verified CoinGecko Analyst forensic snapshot (Analyst API key not active in this runtime).',
-    flags,
-    fetchedAtUtc: new Date().toISOString(),
+    buys, sells, buyUsd: roundTo(buyUsd, 2), sellUsd: roundTo(sellUsd, 2),
+    netUsd: roundTo(buyUsd - sellUsd, 2),
+    startUtc: new Date(start).toISOString(), endUtc: new Date(end).toISOString(),
   };
 }
 
 async function fetchPublicOrSnapshotBundle({ mint, subrequestCounter, fallbackReason = null }) {
-  const fetchedAtUtc = new Date().toISOString();
-  const flagshipSnap = getFlagshipSnapshot(mint);
-
-  // 1. Live token + top_pools from GeckoTerminal Public API
-  const tokenRes = await fetchJson(
+  const example = getFlagshipSnapshot(mint);
+  const tokenRes = await publicJson(
     `${GECKO_PUBLIC_BASE}/networks/solana/tokens/${mint}?include=top_pools`,
     { subrequestCounter }
   );
-
-  const liveToken = tokenRes.ok && tokenRes.body ? parseTokenAndTopPool(tokenRes.body, mint) : null;
-  const topPool = liveToken?.topPoolAddress || flagshipSnap?.token?.topPoolAddress || null;
-
-  // 2 & 3. Fetch 30-day OHLCV and (for non-flagships) 300 recent trades in parallel
-  let liveOhlcv = [];
-  let tradesBody = null;
-
-  if (topPool) {
-    const requests = [
-      fetchJson(`${GECKO_PUBLIC_BASE}/networks/solana/pools/${topPool}/ohlcv/day?limit=30`, {
-        subrequestCounter,
-      }),
-    ];
-    if (!flagshipSnap) {
-      requests.push(
-        fetchJson(`${GECKO_PUBLIC_BASE}/networks/solana/pools/${topPool}/trades`, {
-          subrequestCounter,
-        })
-      );
-    }
-    const [ohlcvRes, tradesRes] = await Promise.all(requests);
-    if (ohlcvRes?.ok && ohlcvRes.body) {
-      liveOhlcv = parseOhlcvList(ohlcvRes.body);
-    }
-    if (tradesRes?.ok && tradesRes.body) {
-      tradesBody = tradesRes.body;
-    }
+  let token = tokenRes.ok && tokenRes.body ? parseTokenAndTopPool(tokenRes.body, mint) : null;
+  if (token?.mint !== mint || !(token?.priceUsd > 0)) token = await publicQuote(mint, subrequestCounter);
+  const marketLive = Boolean(token?.mint === mint && token.priceUsd > 0);
+  if (!example && !marketLive) {
+    throw new InputValidationError(
+      'No market quote for this mint. Check the address or retry in a minute.',
+      'MARKET_UNAVAILABLE', 503
+    );
   }
 
-  // Flagship curated snapshot with live market overlay
-  if (flagshipSnap) {
-    const overlaid = overlayLiveMarketOntoFlagship(flagshipSnap, liveToken, liveOhlcv);
-    if (fallbackReason) {
-      overlaid.tierNote = `${overlaid.tierNote} (${fallbackReason})`;
-    }
-    return overlaid;
+  const fetchedAtUtc = token?.fetchedAtUtc || tokenRes.fetchedAtUtc || new Date().toISOString();
+  const pool = marketLive && token.topPoolAddress;
+  const poolUrl = pool && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(pool)
+    ? `${GECKO_PUBLIC_BASE}/networks/solana/pools/${pool}` : null;
+  const [trades, candles] = poolUrl ? await Promise.all([
+    publicJson(`${poolUrl}/trades`, { subrequestCounter }),
+    example ? null : publicJson(`${poolUrl}/ohlcv/day?limit=30`, { subrequestCounter }),
+  ]) : [];
+  const flow = trades?.ok ? summarizePoolFlow(trades.body, mint) : null;
+  const liveMarket = marketLive ? { ...token, source: token.source || 'GeckoTerminal', fetchedAtUtc, flow } : null;
+  const detail = fallbackReason ? ` (${fallbackReason})` : '';
+  if (example) {
+    // SNAPSHOT_VERIFIED is the legacy API enum. Keep every input, date and
+    // outcome of the illustration frozen. Today's pool is a separate observation.
+    return {
+      ...example, marketLive, liveMarket,
+      dataTier: DATA_TIERS.SNAPSHOT_VERIFIED,
+      tierNote: 'Illustrative wallet history. Market quotes and recent pool trades are separate.' + detail,
+      flags: [...new Set([...(example.flags || []), 'SNAPSHOT_BACKED', 'ILLUSTRATIVE_SAMPLE'])],
+      fetchedAtUtc: example.snapshotCapturedAtUtc,
+    };
   }
-
-  // Arbitrary non-flagship token in public keyless mode
-  const token = liveToken || {
-    symbol: 'UNKNOWN',
-    name: 'Unknown Solana Token',
-    mint,
-    priceUsd: 0,
-    fdvUsd: 0,
-    marketCapUsd: 0,
-    volume24hUsd: 0,
-    priceChange24hPct: 0,
-    topPoolAddress: null,
-    topPoolDexId: null,
-    imageUrl: null,
-    holderCountCurrent: null,
-  };
-
-  const previewTraders = tradesBody
-    ? derivePreviewTradersFromTrades(tradesBody, mint, token.priceUsd)
-    : [];
 
   const flags = ['RECENT_300_PREVIEW', 'SHORT_HISTORY'];
-  if (SOLANA_CONSTANTS.BASE_ASSET_MINTS.includes(mint)) {
-    flags.push('PRE_2023_BASE_ASSET');
-  }
-
+  if (SOLANA_CONSTANTS.BASE_ASSET_MINTS.includes(mint)) flags.push('PRE_2023_BASE_ASSET');
   return {
-    token,
-    topHolders: [],
-    topTraders: previewTraders,
-    holdersChart: [],
-    ohlcv: liveOhlcv,
-    liquidityEvents: [],
-    excludedAccounts: [],
+    token, marketLive, liveMarket,
+    topHolders: [], topTraders: [], holdersChart: [],
+    ohlcv: candles?.ok && candles.body ? parseOhlcvList(candles.body) : [],
+    liquidityEvents: [], excludedAccounts: [],
     dataTier: DATA_TIERS.PUBLIC_FALLBACK,
-    tierNote:
-      (fallbackReason ? `${fallbackReason} — ` : '') +
-      'Public keyless mode: live GeckoTerminal price, 30-day OHLCV, and 300-trade flow preview (no fabricated lifetime PnL). Configure COINGECKO_API_KEY for Analyst lifetime PnL, 30-day holder waves, and top-40 cost basis.',
-    flags,
-    fetchedAtUtc,
+    tierNote: 'Public market preview. Recent pool trades cannot establish lifetime wallet returns.' + detail,
+    flags, fetchedAtUtc,
   };
 }
 
 /**
  * Fetches full forensic token bundle via CoinGecko Analyst API (<=6 fetches)
- * or falls back cleanly to GeckoTerminal Public API / Flagship Snapshot overlay.
+ * or falls back cleanly to GeckoTerminal Public API / illustrative flagship cases.
  */
 export async function fetchTokenBundle({ mint, env = {}, subrequestCounter = { count: 0 } }) {
   const cleanMint = assertValidSolanaAddress(mint, 'token mint');
@@ -572,6 +459,9 @@ export async function fetchTokenBundle({ mint, env = {}, subrequestCounter = { c
   }
 
   const token = parseTokenAndTopPool(tokenRes.body, cleanMint);
+  if (token.mint !== cleanMint || !(token.priceUsd > 0)) {
+    return fetchPublicOrSnapshotBundle({ mint: cleanMint, subrequestCounter, fallbackReason: 'Missing token price' });
+  }
   const flags = [];
   const isBaseAsset = SOLANA_CONSTANTS.BASE_ASSET_MINTS.includes(cleanMint);
   if (isBaseAsset) {
@@ -617,12 +507,12 @@ export async function fetchTokenBundle({ mint, env = {}, subrequestCounter = { c
   }
 
   // If rate-limited mid-burst, degrade cleanly rather than returning partial garbage
-  const criticalStatuses = [holdersRes.status, holdersChartRes.status, ohlcvRes.status];
-  if (criticalStatuses.some((s) => s === 429 || s === 401 || s === 403)) {
+  const criticalStatuses = [holdersRes.status, tradersRes.status, holdersChartRes.status, ohlcvRes.status];
+  if (criticalStatuses.some((s) => !s || s === 429 || s === 401 || s === 403 || s >= 500)) {
     return fetchPublicOrSnapshotBundle({
       mint: cleanMint,
       subrequestCounter,
-      fallbackReason: 'Analyst API rate-limited during bundle fetch; degraded safely to public tier',
+      fallbackReason: 'Incomplete Analyst response, switched to public data',
     });
   }
 
@@ -805,7 +695,7 @@ export async function fetchWalletPedigree({ wallet, env = {}, subrequestCounter 
       classification,
       dataTier: DATA_TIERS.SNAPSHOT_VERIFIED,
       tierNote:
-        'Pre-verified flagship snapshot pedigree (Analyst API key not active in this runtime).',
+        'Illustrative wallet activity from the example.',
       endpoint: `/api/pedigree/${cleanWallet}`,
       fetchedAtUtc,
     };
@@ -998,7 +888,7 @@ export async function fetchWalletPaystub({
       tokenOverlay,
       dataTier: DATA_TIERS.SNAPSHOT_VERIFIED,
       tierNote:
-        'Pre-verified flagship snapshot wallet paystub (Analyst API key not active in this runtime).',
+        'Illustrative wallet balances from the example.',
       endpoint: `/api/wallet/${cleanWallet}`,
       fetchedAtUtc,
     };

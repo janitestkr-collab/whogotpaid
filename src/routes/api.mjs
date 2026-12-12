@@ -147,7 +147,7 @@ export async function handleDossier(request, env, ctx, rawMintOrSymbol) {
   const subrequestCounter = { count: 0 };
 
   const [bundle, mintAudit, receiptsData] = await Promise.all([
-    fetchTokenBundle({ mint, env, subrequestCounter }),
+    fetchTokenBundle({ mint, env, subrequestCounter }).catch(error => ({ error })),
     auditMintOnChain({ mint, env, subrequestCounter }).catch((err) => ({
       slot: null,
       rpcUrl: null,
@@ -161,7 +161,7 @@ export async function handleDossier(request, env, ctx, rawMintOrSymbol) {
       freezeAuthority: null,
       extensions: [],
       finePrintBadges: [],
-      error: err?.message || 'Solana RPC audit unavailable',
+      error: 'Solana RPC audit unavailable',
     })),
     fetchOnChainReceipts({ mint, env, subrequestCounter }).catch(() => ({
       referenceKey: null,
@@ -170,7 +170,13 @@ export async function handleDossier(request, env, ctx, rawMintOrSymbol) {
     })),
   ]);
 
-  const candidateWallets = extractCandidateHolderWallets(bundle);
+  if (bundle.error) {
+    if (mintAudit.exists && mintAudit.owner === '11111111111111111111111111111111') {
+      return jsonResponse({ code: 'WALLET_ACCOUNT', error: 'This address is a wallet.' }, 422);
+    }
+    throw bundle.error;
+  }
+  const candidateWallets = bundle.dataTier === 'SNAPSHOT_VERIFIED' ? [] : extractCandidateHolderWallets(bundle);
   const holderFilter =
     candidateWallets.length > 0
       ? await filterHolderAccountsOnChain({
@@ -225,18 +231,15 @@ export async function handleDossier(request, env, ctx, rawMintOrSymbol) {
     kvWrites: 0,
   });
 
+  // A complete historical analysis can outlive a quote. Never cache an outage as a report.
+  const ttl = dossier.liveMarket ? 60 : dossier.marketLive ? BUDGET_LIMITS.EDGE_CACHE_TTL_SECONDS : 0;
   const response = jsonResponse(dossier, 200, {
-    'Cache-Control': `public, max-age=60, s-maxage=${BUDGET_LIMITS.EDGE_CACHE_TTL_SECONDS}`,
+    'Cache-Control': ttl && !bypassCache ? `public, max-age=30, s-maxage=${ttl}` : 'no-store',
     'X-WGP-Cache': 'MISS',
   });
-
-  if (!bypassCache) {
-    cacheInBackground(
-      ctx,
-      putEdgeCachedJson(request, response.clone(), BUDGET_LIMITS.EDGE_CACHE_TTL_SECONDS)
-    );
+  if (!bypassCache && ttl) {
+    cacheInBackground(ctx, putEdgeCachedJson(request, response.clone(), ttl));
   }
-
   return response;
 }
 
@@ -288,7 +291,7 @@ export async function handleWallet(request, env, rawWallet) {
       lamports: null,
       solBalance: null,
       accountType: 'EOA',
-      recentTxCount: 0,
+      recentTxCount: null,
       latestSignature: null,
       latestBlockTime: null,
     })),
@@ -346,9 +349,8 @@ export async function handlePublish(request, env) {
       .replace(/[^a-z0-9]/g, '')
       .slice(0, 12) || 'token';
 
-  const hashSeed = dossierSummary.digestSha256
-    ? `${mint}:${String(dossierSummary.digestSha256)}`
-    : `${mint}:${pngBytes.byteLength}:${Array.from(pngBytes.subarray(0, 64)).join(',')}`;
+  // Bind deduplication to the entire submitted image, not just the PNG header.
+  const hashSeed = `${mint}:${String(dossierSummary.digestSha256 || '')}:${cleanBase64}`;
   const sha8 = (await computeSha256Hex(hashSeed)).slice(0, 8);
   const slug = `${symbolSlug}-${sha8}`;
 

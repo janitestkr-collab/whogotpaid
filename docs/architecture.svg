@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 1080 448" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-title architecture-desc" id="architecture-root">
         <title id="architecture-title">WhoGotPaid Edge Architecture</title>
-        <desc id="architecture-desc">System architecture showing Solana token and wallet queries flowing through the WhoGotPaid Cloudflare Edge Worker to CoinGecko Analyst and Solana Mainnet RPC, producing deterministic broadsheet dossiers, 2x PNG evidence cards, and SPL Memo Fact-Stamp Blinks.</desc>
+        <desc id="architecture-desc">The Worker combines CoinGecko market data and Solana account checks. The report labels example wallets separately and exports a share card or unsigned memo.</desc>
         <defs>
       <style>#architecture-root { --color-paper:   #FBF8F3;
       --color-plate:   #FDFBF7;
@@ -40,13 +40,13 @@
               fill="#141413" stroke="#141413" stroke-width="0.8" fill-opacity="0.025" stroke-opacity="0.14"/>
         <rect x="892" y="44" width="120" height="12" rx="2" fill="#FBF8F3"/>
         <text x="952" y="53" fill="#5C5852" font-size="7" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.14em">VERIFIED OUTPUTS</text>
+              text-anchor="middle" letter-spacing="0.14em">REPORT OUTPUTS</text>
 
         <!-- Connectors (drawn before boxes so strokes sit behind nodes) -->
         <!-- 1. Query -> Edge Worker -->
         <line x1="196" y1="204" x2="272" y2="204" stroke="#1D4ED8" stroke-width="1.2" marker-end="url(#architecture-arrow-link)"/>
 
-        <!-- 2. Edge Worker -> CoinGecko Analyst (fanned upper right port y=188) -->
+        <!-- 2. Edge Worker -> CoinGecko (fanned upper right port y=188) -->
         <path d="M 480,188 H 516 Q 524,188 524,180 V 124 Q 524,116 532,116 H 564"
               fill="none" stroke="#C42B2B" stroke-width="1.4" marker-end="url(#architecture-arrow-accent)"/>
 
@@ -54,10 +54,10 @@
         <path d="M 480,224 H 516 Q 524,224 524,232 V 288 Q 524,296 532,296 H 564"
               fill="none" stroke="#1D4ED8" stroke-width="1.2" marker-end="url(#architecture-arrow-link)"/>
 
-        <!-- 4. CoinGecko Analyst -> 6-State Broadsheet -->
+        <!-- 4. CoinGecko -> 6 wallet examples -->
         <line x1="748" y1="116" x2="860" y2="116" stroke="#C42B2B" stroke-width="1.4" marker-end="url(#architecture-arrow-accent)"/>
 
-        <!-- 5. Solana Mainnet RPC -> 6-State Broadsheet (hygiene & Token-2022 fine print) -->
+        <!-- 5. Solana Mainnet RPC -> 6 wallet examples (hygiene & Token-2022 fine print) -->
         <path d="M 748,276 H 768 Q 776,276 776,268 V 144 Q 776,136 784,136 H 860"
               fill="none" stroke="#5C5852" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#architecture-arrow)"/>
 
@@ -71,7 +71,7 @@
 
         <rect x="476" y="136" width="40" height="12" rx="2" fill="#FBF8F3"/>
         <text x="496" y="145" fill="#C42B2B" font-size="8" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.06em">6-API</text>
+              text-anchor="middle" letter-spacing="0.06em">DATA</text>
 
         <rect x="464" y="264" width="52" height="12" rx="2" fill="#FBF8F3"/>
         <text x="490" y="273" fill="#1D4ED8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace"
@@ -113,18 +113,18 @@
         <text x="376" y="220" fill="#5C5852" font-size="9"
               font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">KV cache · 850/d guard</text>
         <text x="376" y="234" fill="#5C5852" font-size="9"
-              font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">HFT/CEX filter · HDS math</text>
+              font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Wallet filters · HDS math</text>
 
-        <!-- Node 3: CoinGecko Analyst 6-Endpoint Pipeline -->
+        <!-- Node 3: CoinGecko Market data -->
         <rect x="564" y="76" width="184" height="80" rx="6" fill="#FBF8F3"/>
         <rect x="564" y="76" width="184" height="80" rx="6" fill="#FDFBF7" stroke="#141413" stroke-width="1"/>
         <rect x="572" y="84" width="28" height="12" rx="2" fill="none" stroke="#141413" stroke-width="0.8" stroke-opacity="0.35"/>
         <text x="586" y="93" fill="#141413" font-size="7" font-family="'Geist Mono', ui-monospace, monospace"
               text-anchor="middle" letter-spacing="0.08em">API</text>
         <text x="656" y="114" fill="#141413" font-size="12" font-weight="600"
-              font-family="'Geist', 'Plus Jakarta Sans', system-ui, sans-serif" text-anchor="middle">CoinGecko Analyst</text>
+              font-family="'Geist', 'Plus Jakarta Sans', system-ui, sans-serif" text-anchor="middle">CoinGecko</text>
         <text x="656" y="130" fill="#5C5852" font-size="9"
-              font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">6-endpoint PnL pipeline</text>
+              font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Pool trades and price</text>
         <text x="656" y="144" fill="#5C5852" font-size="9"
               font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">traders · holders · OHLCV</text>
 
@@ -139,7 +139,7 @@
         <text x="656" y="310" fill="#5C5852" font-size="9"
               font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Token-2022 · LP hygiene</text>
         <text x="656" y="324" fill="#5C5852" font-size="9"
-              font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">zero-DB memo receipts</text>
+              font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Unsigned memo</text>
 
         <!-- Node 5: 6-State Verdict Broadsheet + 2x PNG -->
         <rect x="860" y="76" width="184" height="80" rx="6" fill="#FBF8F3"/>
@@ -148,11 +148,11 @@
         <text x="880" y="93" fill="#141413" font-size="7" font-family="'Geist Mono', ui-monospace, monospace"
               text-anchor="middle" letter-spacing="0.08em">UI</text>
         <text x="952" y="114" fill="#141413" font-size="12" font-weight="600"
-              font-family="'Geist', 'Plus Jakarta Sans', system-ui, sans-serif" text-anchor="middle">6-State Broadsheet</text>
+              font-family="'Geist', 'Plus Jakarta Sans', system-ui, sans-serif" text-anchor="middle">6 wallet examples</text>
         <text x="952" y="130" fill="#5C5852" font-size="9"
               font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Canyon SVG · [1]-[6] cite</text>
         <text x="952" y="144" fill="#5C5852" font-size="9"
-              font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">2x Retina 1200x630 PNG</text>
+              font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">1200x630 PNG</text>
 
         <!-- Node 6: SPL Memo Fact-Stamp Blink -->
         <rect x="860" y="256" width="184" height="80" rx="6" fill="#FBF8F3"/>

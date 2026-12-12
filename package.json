@@ -1,7 +1,7 @@
 {
   "name": "whogotpaid",
   "version": "1.0.0",
-  "description": "WhoGotPaid — The Solana Harvest & Cost-Basis Broadsheet. Interactive forensic data journalism turning CoinGecko Analyst wallet PnL, top-trader cash-outs, holder curves, and Solana on-chain audits into verifiable evidence dossiers, 1200x630 cards, and Solana Blinks.",
+  "description": "Compare recent Solana pool flow with six clearly labeled examples of wallet costs and realized profit.",
   "type": "module",
   "private": false,
   "license": "MIT",
@@ -9,10 +9,11 @@
     "node": ">=20.0.0"
   },
   "scripts": {
+    "start": "node src/local.mjs",
     "test:forensics": "node test/forensics.test.mjs",
     "test:solana": "node test/solana-routes.test.mjs",
     "test:e2e": "node test/e2e-visual.mjs",
-    "test": "node test/forensics.test.mjs && node test/solana-routes.test.mjs"
+    "test": "node test/forensics.test.mjs && node test/solana-routes.test.mjs && node --test test/integrity.test.mjs"
   },
   "dependencies": {},
   "devDependencies": {}
