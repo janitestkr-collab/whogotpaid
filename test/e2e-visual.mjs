@@ -248,20 +248,31 @@ async function main() {
       `const doc = document.documentElement;
        const overflowX = doc.scrollWidth > window.innerWidth + 2;
        const bodyText = document.body.innerText;
+       const tier = document.getElementById('dossierView')?.dataset?.tier || '';
+       const canyonRect = document.querySelector('#canyonChartContainer svg')?.getBoundingClientRect();
+       const smallTextCount = [...document.querySelectorAll('body *')].filter((el) => {
+         if (el.closest('svg') || el.offsetParent === null) return false;
+         const txt = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join('');
+         return txt.length > 0 && parseFloat(getComputedStyle(el).fontSize) < 11.9;
+       }).length;
        return {
          overflowX,
          scrollWidth: doc.scrollWidth,
          innerWidth: window.innerWidth,
          hasAttribution: bodyText.includes('Data provided by CoinGecko'),
-         hasDisclaimer: bodyText.includes('not official CoinGecko fields') || bodyText.includes('proprietary WhoGotPaid'),
-         example: document.getElementById('scoreOrigin')?.textContent === 'Example score',
-        headline: document.getElementById('heroHeadline')?.textContent?.trim(),
+         hasDisclaimer: bodyText.includes('not official CoinGecko fields') || bodyText.includes('WhoGotPaid calculations'),
+         example: tier === 'SNAPSHOT_VERIFIED',
+         canyonAboveFold: Boolean(canyonRect && canyonRect.bottom <= window.innerHeight + 2),
+         smallTextCount,
+         headline: document.getElementById('heroHeadline')?.textContent?.trim(),
          verdict: document.getElementById('verdictLabel')?.textContent?.trim(),
        };`
     );
     assert.equal(desktopCheck.overflowX, false, `Desktop horizontal overflow: ${desktopCheck.scrollWidth} > ${desktopCheck.innerWidth}`);
     assert.equal(desktopCheck.hasAttribution, true, 'Missing CoinGecko attribution');
     assert.equal(desktopCheck.hasDisclaimer, true, 'Missing custom metric disclaimer');
+    assert.equal(desktopCheck.canyonAboveFold, true, 'Exhibit A Extraction Canyon must sit cleanly inside 1440x900 viewport');
+    assert.equal(desktopCheck.smallTextCount, 0, `Found ${desktopCheck.smallTextCount} elements below 12px`);
 
     if (desktopCheck.example) {
       assert.match(desktopCheck.headline, /^Example · (?!Example · )/, 'Mark the example headline exactly once');
@@ -269,33 +280,28 @@ async function main() {
     const s1 = await capturePng(cdp, path.join(SCREENSHOT_DIR, '01-broadsheet-hero.png'), false);
     console.log(`Captured 01-broadsheet-hero.png (${s1} bytes) — verdict: ${desktopCheck.verdict}`);
 
-    // 2. Click first winner Pedigree + Plot My Wallet + scroll to Paystub Ledger
-    const liveWinnerWallet = await evalJs(
-      cdp,
-      `const pedBtn = document.querySelector('[data-pedigree-wallet]');
-       const w = pedBtn?.getAttribute('data-pedigree-wallet') || ${JSON.stringify(DEMO_WALLET)};
-       if (pedBtn) pedBtn.click();
-       return w;`
-    );
-    await sleep(1000);
+    // 2. 1-Click Cost Comparison ("Compare Avg Holder Cost") + verify horizontal AVG COST line (no fabricated date pin)
     await evalJs(
       cdp,
-      `const plotBtn = document.getElementById('btnTogglePlotWallet');
-       if (plotBtn) plotBtn.click();`
+      `const retailBtn = document.getElementById('btnPinRetail');
+       if (retailBtn && !retailBtn.disabled) retailBtn.click();
+       else document.getElementById('btnPinWhale')?.click();`
     );
-    await sleep(300);
-    await evalJs(
+    await sleep(500);
+    const pinVerified = await evalJs(
       cdp,
-      `const inp = document.getElementById('plotWalletInput');
-       const form = document.getElementById('plotWalletForm');
-       if (inp && form) {
-         inp.value = ${JSON.stringify(liveWinnerWallet)};
-         form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-       }`
+      `const res = document.getElementById('plotWalletResult');
+       const svg = document.querySelector('#canyonChartContainer svg');
+       const svgTxt = svg?.textContent || '';
+       return {
+         hasResult: Boolean(res && !res.classList.contains('hidden') && res.textContent.trim().length > 10),
+         hasAvgCostOnChart: svgTxt.includes('AVG COST'),
+         hasFabricatedPin: svgTxt.includes('YOU BOUGHT') || Boolean(svg?.querySelector('[data-overlay-kind="dated-buy-pin"]')),
+       };`
     );
-    await sleep(1300);
-    await evalJs(cdp, `window.scrollTo(0, 620);`);
-    await sleep(400);
+    assert.equal(pinVerified.hasResult, true, '1-click cost comparison did not show comparison summary');
+    assert.equal(pinVerified.hasAvgCostOnChart, true, '1-click cost comparison did not render horizontal AVG COST line on Extraction Canyon');
+    assert.equal(pinVerified.hasFabricatedPin, false, 'Unverified firstBuyDate must NOT fabricate a dated YOU BOUGHT pin');
     const s2 = await capturePng(cdp, path.join(SCREENSHOT_DIR, '02-paystub-ledger-and-pedigree.png'), false);
     console.log(`Captured 02-paystub-ledger-and-pedigree.png (${s2} bytes)`);
 
@@ -359,24 +365,26 @@ async function main() {
     const s4 = await capturePng(cdp, path.join(SCREENSHOT_DIR, '04-evidence-card-and-drawer.png'), false);
     console.log(`Captured 04-evidence-card-and-drawer.png (${s4} bytes) — PNG ${pngInfo.naturalWidth}x${pngInfo.naturalHeight}`);
 
-    // Close modal & check Mobile 390x844 overflow
+    // Close modal & check Mobile 390x844 and 360x800 overflow
     await evalJs(cdp, `document.getElementById('btnCloseModal')?.click();`);
     await sleep(200);
-    await cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 390,
-      height: 844,
-      deviceScaleFactor: 2,
-      mobile: true,
-    });
-    await sleep(500);
-    const mobileCheck = await evalJs(
-      cdp,
-      `const doc = document.documentElement;
-       return { overflowX: doc.scrollWidth > window.innerWidth + 2, scrollWidth: doc.scrollWidth, innerWidth: window.innerWidth };`
-    );
-    await capturePng(cdp, path.join(TMP_ROOT, 'mobile-check.png'), false);
-    assert.equal(mobileCheck.overflowX, false, `Mobile horizontal overflow: ${mobileCheck.scrollWidth} > ${mobileCheck.innerWidth}`);
-    console.log(`Mobile 390x844 check PASS (scrollWidth=${mobileCheck.scrollWidth})`);
+    for (const [vw, vh] of [[390, 844], [360, 800]]) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', {
+        width: vw,
+        height: vh,
+        deviceScaleFactor: 2,
+        mobile: true,
+      });
+      await sleep(400);
+      const mobileCheck = await evalJs(
+        cdp,
+        `const doc = document.documentElement;
+         return { overflowX: doc.scrollWidth > window.innerWidth + 2, scrollWidth: doc.scrollWidth, innerWidth: window.innerWidth };`
+      );
+      if (vw === 390) await capturePng(cdp, path.join(TMP_ROOT, 'mobile-check.png'), false);
+      assert.equal(mobileCheck.overflowX, false, `Mobile ${vw}px horizontal overflow: ${mobileCheck.scrollWidth} > ${mobileCheck.innerWidth}`);
+      console.log(`Mobile ${vw}x${vh} check PASS (scrollWidth=${mobileCheck.scrollWidth})`);
+    }
 
     assert.equal(consoleErrors.length, 0, `Console errors found: ${consoleErrors.join('; ')}`);
     assert.equal(pageErrors.length, 0, `Uncaught page errors found: ${pageErrors.join('; ')}`);

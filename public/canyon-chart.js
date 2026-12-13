@@ -4,7 +4,7 @@
  * - Translucent retail holder count wave (right Y-axis)
  * - Continuous price curve with dashed pre-migration inactive-pool segments (left Y-axis)
  * - 3 forensic horizontal reference bands with collision-resolved right-aligned pills
- * - PumpSwap / Meteora liquidity event pins & Plot My Wallet ("YOU BOUGHT HERE") pin
+ * - PumpSwap / Meteora liquidity event pins & verified-date or horizontal avg-cost overlay
  * - 450ms Ink-Draw reveal + 200ms synchronized inline crosshair readout
  */
 
@@ -60,6 +60,68 @@ function formatShortDate(dateStr) {
   const d = new Date(dateStr);
   if (Number.isNaN(d.getTime())) return String(dateStr).slice(5, 10);
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+export function verifiedBuyDate(value) {
+  if (typeof value !== 'string') return null;
+  const raw = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/.test(raw)
+      || !Number.isFinite(Date.parse(raw))) return null;
+  const key = raw.slice(0, 10);
+  const [year, month, day] = key.split('-').map(Number);
+  const d = new Date(key + 'T00:00:00Z');
+  return d.getUTCFullYear() === year && d.getUTCMonth() + 1 === month && d.getUTCDate() === day
+    ? key : null;
+}
+
+/**
+ * Pure helper determining whether a wallet overlay renders as a horizontal
+ * average-cost line (no fabricated date) or a dated entry pin (verified firstBuyDate only).
+ */
+export function resolveWalletOverlayPlot(walletOverlay, points = []) {
+  const avgBuyUsd = Number(walletOverlay?.avgBuyUsd || 0);
+  if (!Number.isFinite(avgBuyUsd) || avgBuyUsd <= 0) {
+    return {
+      active: false,
+      mode: 'none',
+      hasVerifiedDate: false,
+      verifiedDate: null,
+      datedPinIndex: null,
+      bandShortName: null,
+      bandLabel: null,
+      pinTag: null,
+    };
+  }
+
+  const verifiedDate = verifiedBuyDate(walletOverlay?.firstBuyDate);
+
+  let datedPinIndex = null;
+  if (verifiedDate && Array.isArray(points) && points.length > 0) {
+    const firstDate = points[0]?.date || '';
+    const lastDate = points[points.length - 1]?.date || '';
+    if (firstDate && lastDate && verifiedDate >= firstDate && verifiedDate <= lastDate) {
+      const exactIdx = points.findIndex((p) => p.date >= verifiedDate);
+      if (exactIdx >= 0) datedPinIndex = exactIdx;
+    }
+  }
+
+  const hasDatedPin = datedPinIndex !== null;
+  const bandShortName = walletOverlay?.bandShortName || 'AVG COST';
+  const bandLabel = `${bandShortName} ${formatPriceCompact(avgBuyUsd)}`;
+  const pinTag = hasDatedPin
+    ? walletOverlay?.pinTag || `VERIFIED BUY ${formatShortDate(verifiedDate)}`
+    : null;
+
+  return {
+    active: true,
+    mode: hasDatedPin ? 'dated-pin' : 'horizontal-avg-cost',
+    hasVerifiedDate: Boolean(verifiedDate),
+    verifiedDate,
+    datedPinIndex,
+    bandShortName,
+    bandLabel,
+    pinTag,
+  };
 }
 
 /**
@@ -153,6 +215,7 @@ export function renderExtractionCanyon({
   const winnerBuy = Number(bandsRaw.winnerAvgBuyUsd ?? dossier?.metrics?.winnerAvgBuyUsd ?? 0);
   const top40Cost = Number(bandsRaw.top40AvgCostUsd ?? dossier?.metrics?.top40AvgCostUsd ?? 0);
   const walletAvgBuy = Number(walletOverlay?.avgBuyUsd || 0);
+  const walletPlot = resolveWalletOverlayPlot(walletOverlay, points);
 
   // Price domain includes price curve + meaningful nearby forensic bands
   const priceVals = points.map((p) => p.priceUsd);
@@ -213,16 +276,16 @@ export function renderExtractionCanyon({
       dash: null,
     });
   }
-  if (walletAvgBuy > 0) {
+  if (walletPlot.active) {
     allBandDefs.push({
       key: 'wallet',
-      shortName: 'YOU BOUGHT',
-      label: `YOU BOUGHT ${formatPriceCompact(walletAvgBuy)}`,
+      shortName: walletPlot.bandShortName,
+      label: walletPlot.bandLabel,
       value: walletAvgBuy,
-      color: '#1D4ED8',
-      bg: '#EBF2FF',
-      border: '#93C5FD',
-      dash: '4 3',
+      color: '#046193',
+      bg: '#EDF6FB',
+      border: '#B6D8EC',
+      dash: '6 3',
     });
   }
 
@@ -230,9 +293,9 @@ export function renderExtractionCanyon({
   const belowBands = allBandDefs.filter((b) => b.value < minP).sort((a, b) => a.value - b.value);
   const inScaleBands = allBandDefs.filter((b) => b.value >= minP && b.value <= maxP);
 
-  const padT = aboveBands.length > 0 ? 64 : 26;
-  const padB = belowBands.length > 0 ? 74 : 38;
-  const plotH = 282;
+  const padT = aboveBands.length > 0 ? 52 : 18;
+  const padB = belowBands.length > 0 ? 64 : 28;
+  const plotH = 196;
   const H = padT + plotH + padB;
 
   // Holder count domain (right axis)
@@ -574,9 +637,10 @@ export function renderExtractionCanyon({
         x2: padL + plotW,
         y2: b.rawY,
         stroke: b.color,
-        'stroke-width': b.key === 'wallet' ? 2 : 1.5,
+        'stroke-width': b.key === 'wallet' ? 2.25 : 1.5,
         'stroke-dasharray': b.dash || '',
-        opacity: 0.9,
+        opacity: b.key === 'wallet' ? 0.96 : 0.9,
+        ...(b.key === 'wallet' ? { 'data-overlay-mode': walletPlot.mode } : {}),
       })
     );
 
@@ -690,7 +754,7 @@ export function renderExtractionCanyon({
     const pathEl = el('path', {
       d,
       fill: 'none',
-      stroke: seg.inactive ? '#5C5852' : '#141413',
+      stroke: seg.inactive ? '#555555' : '#000000',
       'stroke-width': seg.inactive ? 2 : 2.5,
       'stroke-linejoin': 'round',
       'stroke-linecap': 'round',
@@ -707,7 +771,7 @@ export function renderExtractionCanyon({
       cx: xAt(points.length - 1),
       cy: yPrice(lastPt.priceUsd),
       r: 3.8,
-      fill: '#141413',
+      fill: '#000000',
       stroke: '#FFFFFF',
       'stroke-width': 1.5,
     })
@@ -747,66 +811,88 @@ export function renderExtractionCanyon({
   });
   svg.appendChild(liqGroup);
 
-  // Layer 5: Plot My Wallet ("YOU BOUGHT HERE") Pin on Chart (only pin inside plot when in-scale; off-scale shown in top strip)
-  if (walletAvgBuy > 0 && walletAvgBuy >= minP && walletAvgBuy <= maxP) {
-    let pinIdx = Math.floor(points.length * 0.65);
-    if (walletOverlay?.firstBuyDate) {
-      const exactIdx = points.findIndex((p) => p.date >= walletOverlay.firstBuyDate);
-      if (exactIdx >= 0) pinIdx = exactIdx;
-    } else {
-      // Nearest price match
-      let bestDist = Infinity;
-      points.forEach((p, idx) => {
-        const d = Math.abs(p.priceUsd - walletAvgBuy);
-        if (d < bestDist) {
-          bestDist = d;
-          pinIdx = idx;
-        }
-      });
-    }
-    const px = xAt(pinIdx);
+  // Layer 5: Wallet Cost Overlay — dated pin ONLY when a verified firstBuyDate exists in range;
+  // otherwise render ONLY the horizontal Average Cost Line (zero fabricated purchase date).
+  if (walletPlot.active && walletAvgBuy >= minP && walletAvgBuy <= maxP) {
     const py = yPrice(walletAvgBuy);
-    const pinG = el('g', { class: 'canyon-callout' });
-    pinG.appendChild(
-      el('circle', {
-        cx: px,
-        cy: py,
-        r: 6,
-        fill: '#1D4ED8',
-        stroke: '#FFFFFF',
-        'stroke-width': 2,
-      })
-    );
-    const tagW = 142;
-    const tagH = 24;
-    const tagX = Math.min(padL + plotW - tagW - 4, Math.max(padL + 6, px - tagW / 2));
-    const tagY = py > padT + 40 ? py - 34 : py + 12;
-    pinG.appendChild(
-      el('rect', {
-        x: tagX,
-        y: tagY,
-        width: tagW,
-        height: tagH,
-        rx: 3,
-        fill: '#1D4ED8',
-      })
-    );
-    pinG.appendChild(
-      el(
-        'text',
-        {
-          x: tagX + tagW / 2,
-          y: tagY + 16,
-          'text-anchor': 'middle',
-          fill: '#FFFFFF',
-          'font-family': 'JetBrains Mono, ui-monospace, monospace',
-          'font-size': 12,
-          'font-weight': 700,
-        },
-        'YOU BOUGHT HERE'
-      )
-    );
-    svg.appendChild(pinG);
+    if (walletPlot.mode === 'dated-pin' && walletPlot.datedPinIndex !== null) {
+      const px = xAt(walletPlot.datedPinIndex);
+      const pinG = el('g', { class: 'canyon-callout', 'data-overlay-kind': 'dated-buy-pin' });
+      pinG.appendChild(
+        el('circle', {
+          cx: px,
+          cy: py,
+          r: 6,
+          fill: '#046193',
+          stroke: '#FFFFFF',
+          'stroke-width': 2,
+        })
+      );
+      const pinText = walletPlot.pinTag;
+      const tagW = Math.max(142, Math.round(pinText.length * 7.6 + 22));
+      const tagH = 24;
+      const tagX = Math.min(padL + plotW - tagW - 4, Math.max(padL + 6, px - tagW / 2));
+      const tagY = py > padT + 40 ? py - 34 : py + 12;
+      pinG.appendChild(
+        el('rect', {
+          x: tagX,
+          y: tagY,
+          width: tagW,
+          height: tagH,
+          rx: 0,
+          fill: '#046193',
+        })
+      );
+      pinG.appendChild(
+        el(
+          'text',
+          {
+            x: tagX + tagW / 2,
+            y: tagY + 16,
+            'text-anchor': 'middle',
+            fill: '#FFFFFF',
+            'font-family': 'JetBrains Mono, ui-monospace, monospace',
+            'font-size': 12,
+            'font-weight': 700,
+          },
+          pinText
+        )
+      );
+      svg.appendChild(pinG);
+    } else {
+      // Unverified date: crisp horizontal average-cost callout anchored to left axis edge (no date dot)
+      const lineG = el('g', { class: 'canyon-callout', 'data-overlay-kind': 'horizontal-avg-cost' });
+      const tagText = `${walletPlot.bandLabel} (NO BUY DATE)`;
+      const tagW = Math.round(tagText.length * 7.2 + 18);
+      const tagH = 22;
+      const tagX = padL + 8;
+      const tagY = py > padT + 30 ? py - 28 : py + 8;
+      lineG.appendChild(
+        el('rect', {
+          x: tagX,
+          y: tagY,
+          width: tagW,
+          height: tagH,
+          rx: 2,
+          fill: '#046193',
+        })
+      );
+      lineG.appendChild(
+        el(
+          'text',
+          {
+            x: tagX + 9,
+            y: tagY + 15,
+            fill: '#FFFFFF',
+            'font-family': 'JetBrains Mono, ui-monospace, monospace',
+            'font-size': 12,
+            'font-weight': 700,
+          },
+          tagText
+        )
+      );
+      svg.appendChild(lineG);
+    }
   }
 
   // Layer 6: Interactive Synchronized Crosshair (Animation #3)

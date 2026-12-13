@@ -1,7 +1,7 @@
 {
   "name": "whogotpaid",
   "version": "1.0.0",
-  "description": "Compare recent Solana pool flow with six clearly labeled examples of wallet costs and realized profit.",
+  "description": "Solana whale extraction and cost-basis broadsheet powered by CoinGecko Analyst and Solana RPC.",
   "type": "module",
   "private": false,
   "license": "MIT",

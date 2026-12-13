@@ -1,9 +1,10 @@
 /**
  * WhoGotPaid — Deterministic Broadsheet Headline & Subhead Generator
- * Zero LLM hallucination; max 45 words; structured citation segments bound to CitationRecord[].
+ * Rule-based templates; max 45 words; structured citation segments bound to CitationRecord[].
  */
 
-import { VERDICT_CODES } from '../contracts/dossier-schema.mjs';
+import { priceDirection } from '../../public/directions.js';
+import { VERDICT_CODES, describeHolderDirection } from '../contracts/dossier-schema.mjs';
 
 function formatCompactUsd(amount) {
   const n = Number(amount);
@@ -26,15 +27,31 @@ function formatPriceUsd(price) {
   return `$${n.toExponential(2)}`;
 }
 
-function formatPct(ratio, signed = false) {
-  const pct = Math.round(Number(ratio || 0) * 100);
-  if (signed && pct > 0) return `+${pct}%`;
-  return `${pct}%`;
+function formatPct(ratio, { signed = false, decimals = 1 } = {}) {
+  const raw = Number(ratio || 0) * 100;
+  if (!Number.isFinite(raw)) return '0%';
+  const rounded = decimals > 0 ? Number(raw.toFixed(decimals)) : Math.round(raw);
+  const str = Number.isInteger(rounded) || Math.abs(rounded) >= 99.95
+    ? `${Math.round(rounded)}%`
+    : `${rounded.toFixed(decimals)}%`;
+  if (signed && rounded > 0) return `+${str}`;
+  return str;
 }
 
 function formatSignedPctPoints(pctPoints) {
   const v = Math.round(Number(pctPoints || 0));
   return v > 0 ? `+${v}%` : `${v}%`;
+}
+
+function formatSignedHolderPct(pctPoints) {
+  const n = Number(pctPoints || 0);
+  if (!Number.isFinite(n)) return '0%';
+  if (Math.abs(n) < 10) {
+    const rounded = Number(n.toFixed(1));
+    const str = Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`;
+    return rounded > 0 ? `+${str}` : str;
+  }
+  return formatSignedPctPoints(n);
 }
 
 function findCite(citations, preferredMetricKeys, fallbackIndex) {
@@ -77,6 +94,32 @@ function buildResult(segments, subhead) {
   };
 }
 
+function buildHygieneSubhead({ token = {}, metrics = {}, example = false, fallback }) {
+  const cex = Math.max(0, Math.round(Number(metrics.cexVaultsExcluded || 0)));
+  const bots = Math.max(0, Math.round(Number(metrics.hftBotsExcluded || 0)));
+  const whales = Math.max(0, Math.round(Number(metrics.auditedDexWhales || 0)));
+  const botShare = Number(metrics.botVolumeShare || 0);
+  const holders = Math.max(0, Math.round(Number(token?.holderCountCurrent || 0)));
+
+  const strippedParts = [];
+  if (cex > 0) strippedParts.push(`${cex} CEX ${cex === 1 ? 'vault' : 'vaults'}`);
+  if (bots > 0) {
+    const botDetail = botShare >= 0.05 ? ` (${formatPct(botShare)} bot volume)` : '';
+    strippedParts.push(`${bots} HFT ${bots === 1 ? 'bot' : 'bots'}${botDetail}`);
+  }
+
+  if (strippedParts.length > 0) {
+    const scopePrefix = example ? 'Stripped' : 'CoinGecko Analyst forensics stripped';
+    const tail = holders > 0
+      ? ` across ${holders.toLocaleString('en-US')} Solana holders.`
+      : whales > 0
+        ? ` across ${whales} audited DEX whales.`
+        : ' to isolate directional exits.';
+    return `${scopePrefix} ${strippedParts.join(' and ')}${tail}`;
+  }
+  return fallback;
+}
+
 /**
  * Generates a deterministic editorial broadsheet headline (<= 45 words) with
  * inline citation tokens bound to `citations[]`.
@@ -105,43 +148,121 @@ export function generateEditorialHeadline({
   const uwsPct = formatPct(metrics.uws);
   const botPct = formatPct(metrics.botVolumeShare);
   const realizedStr = formatCompactUsd(metrics.top20RealizedUsd);
-  const holderDeltaStr = formatSignedPctPoints(metrics.holderGrowthPct);
-  const priceDeltaStr = formatSignedPctPoints(metrics.priceReturnPct);
+  const holderGrowthNum = metrics.holderGrowthPct;
+  const priceReturnNum = metrics.priceReturnPct;
+  const holderDir = describeHolderDirection(holderGrowthNum, { shortHistory: flagSet.has('SHORT_HISTORY') });
+  const holderDeltaStr = formatSignedHolderPct(holderGrowthNum);
+  const priceDeltaStr = formatSignedPctPoints(priceReturnNum);
   const avgCostStr = formatPriceUsd(metrics.top40AvgCostUsd);
   const currentPriceStr = formatPriceUsd(token?.priceUsd);
-  const exits = `${symbol} winners realized ${realizedStr} in profit at a ${corPct} weighted cash-out ratio`;
-  const coverage = `Profits covered ${hmoPct} of remaining costs, weighted by position value`;
-  const belowCost = `${uwsPct} of the tracked value was below cost`;
-  const costs = `The weighted purchase price was ${avgCostStr}. The price at the end of the sample was ${currentPriceStr}.`;
+  const auditedWhales = Math.max(0, Math.round(Number(metrics.auditedDexWhales || 0)));
+
+  const exits = `${symbol} winners extracted ${realizedStr} (${corPct} cashed out)`;
+  const coverage = auditedWhales > 0
+    ? `${hmoPct} cost covered across ${auditedWhales} DEX whales`
+    : `${hmoPct} of remaining cost covered`;
+  const belowCost = `${uwsPct} of tracked DEX whale value sits below cost`;
+  const costs = `Weighted DEX purchase cost was ${avgCostStr} versus ${currentPriceStr} spot.`;
+
+  // Suppress awkward "Holders 0%[3]." clause whenever |holderGrowthPct| < 0.5%
+  function buildThirdClause() {
+    if (priceReturnNum > 0 && (verdictCode === VERDICT_CODES.MIXED_EXITS || priceReturnNum >= 100)) {
+      return [txt(', 30d price ' + priceDirection(priceReturnNum) + ' ' + priceDeltaStr), cCrowd, txt('.')];
+    }
+    if (holderDir.state === 'rose' || holderDir.state === 'fell') {
+      return [txt(`, holders ${holderDir.verb} ${holderDeltaStr}`), cCrowd, txt('.')];
+    }
+    if (Math.abs(priceReturnNum) >= 1) {
+      const verb = priceDirection(priceReturnNum);
+      return [txt(`, 30d price ${verb} ${priceDeltaStr}`), cCrowd, txt('.')];
+    }
+    if (Number(metrics.botVolumeShare || 0) >= 0.1) {
+      return [txt(`, ${botPct} bot volume stripped`), cCrowd, txt('.')];
+    }
+    return null;
+  }
 
   if (flagSet.has('PRE_2023_BASE_ASSET') && verdictCode === VERDICT_CODES.UNDERWATER_STANDOFF) {
-    return headline([txt(`${symbol} · ${coverage}`), cHmo, txt(`. ${belowCost}`), cUws, txt('.')],
-      'Older trading records are incomplete. ' + costs);
+    return headline(
+      [txt(`${symbol}: ${hmoPct} of remaining DEX whale cost covered`), cHmo, txt(`, while ${belowCost}`), cUws, txt('.')],
+      'Older pre-2023 swap histories are partial. ' + costs
+    );
   }
 
   switch (verdictCode) {
     case VERDICT_CODES.BOT_MEV_CHURN:
-      return headline([
-        txt(`Suspected automated trades made up ${botPct} of the tracked ${symbol} volume`), cCor,
-        txt(`. ${belowCost}`), cUws, txt('.'),
-      ], 'Labels and trading patterns help flag frequent, low-margin trades. These wallets are excluded from the cash-out ratio.');
+      return headline(
+        [
+          txt(`Automated HFT & MEV bots drove ${botPct} of tracked ${symbol} volume`), cCor,
+          txt(`, while ${belowCost}`), cUws, txt('.'),
+        ],
+        buildHygieneSubhead({
+          token,
+          metrics,
+          example,
+          fallback: 'High-frequency routers and tight-spread MEV bots are stripped from directional cash-out ratios.',
+        })
+      );
     case VERDICT_CODES.CROWD_HARVESTED: {
-      const segments = [txt(exits), cCor, txt(`. ${coverage}`), cHmo, txt('.')];
-      if (!flagSet.has('SHORT_HISTORY')) segments.push(txt(` Holders ${holderDeltaStr}`), cCrowd, txt('.'));
-      return headline(segments, 'The ratio weights selling by realized profit. Holder counts measure addresses, so one person can appear more than once.');
+      const third = buildThirdClause();
+      const segments = third
+        ? [txt(exits), cCor, txt(`, ${coverage}`), cHmo, ...third]
+        : [txt(exits), cCor, txt(`, ${coverage}`), cHmo, txt('.')];
+      return headline(
+        segments,
+        buildHygieneSubhead({
+          token,
+          metrics,
+          example,
+          fallback: 'Profit-weighted exit share isolates realized whale extraction from CEX vaults and automated churn.',
+        })
+      );
     }
     case VERDICT_CODES.HOUSE_MONEY_OVERHANG:
-      return headline([txt(exits), cCor, txt(`. ${coverage}`), cHmo, txt('.')],
-        'Each wallet gets credit up to its remaining cost. Its tokens can still fall in value.');
-    case VERDICT_CODES.SILENT_DISTRIBUTION:
-      return headline([
-        txt(exits), cCor, txt(`. ${coverage}`), cHmo,
-        txt(`. Holders ${holderDeltaStr}, price ${priceDeltaStr}`), cCrowd, txt('.'),
-      ], 'The holder count tracks addresses. It cannot identify who bought from the profitable wallets.');
+      return headline(
+        [txt(exits), cCor, txt(`, ${coverage}`), cHmo, txt('.')],
+        buildHygieneSubhead({
+          token,
+          metrics,
+          example,
+          fallback: 'Realized profits already cover most remaining purchase cost across audited DEX whales.',
+        })
+      );
+    case VERDICT_CODES.MIXED_EXITS:
+    case VERDICT_CODES.SILENT_DISTRIBUTION: {
+      const third = buildThirdClause();
+      const segments = third
+        ? [txt(exits), cCor, txt(`, ${coverage}`), cHmo, ...third]
+        : [txt(exits), cCor, txt(`, ${coverage}`), cHmo, txt('.')];
+      return headline(
+        segments,
+        buildHygieneSubhead({
+          token,
+          metrics,
+          example,
+          fallback: 'Cash-out share weights each audited winner by realized profit.',
+        })
+      );
+    }
     case VERDICT_CODES.UNDERWATER_STANDOFF:
-      return headline([txt(exits), cCor, txt(`. ${belowCost}`), cUws, txt('.')], costs);
+      return headline(
+        [txt(exits), cCor, txt(`, while ${belowCost}`), cUws, txt('.')],
+        buildHygieneSubhead({
+          token,
+          metrics,
+          example,
+          fallback: costs,
+        })
+      );
     default:
-      return headline([txt(exits), cCor, txt(`. ${coverage}`), cHmo, txt('.')],
-        'A low cash-out ratio means profitable wallets sold a smaller share of their purchases over the observed period.');
+      return headline(
+        [txt(exits), cCor, txt(`, ${coverage}`), cHmo, txt('.')],
+        buildHygieneSubhead({
+          token,
+          metrics,
+          example,
+          fallback: 'Top directional winners retain majority position size with restrained realized extraction.',
+        })
+      );
   }
 }

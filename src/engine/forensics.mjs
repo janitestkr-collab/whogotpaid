@@ -1,6 +1,6 @@
 /**
  * WhoGotPaid — Deterministic Forensic Math Engine (§5-1)
- * Computes COR, HMO, WSM, LCAS, PHD, UCG/UWS, HDS, 6-Verdict classification,
+ * Computes COR, HMO, WSM, LCAS, PHD, UCG/UWS, HDS, Directional verdict classification,
  * provenance CitationRecord[], and canonical Dossier assembly with SHA-256 digest.
  */
 
@@ -11,6 +11,7 @@ import {
   SOLANA_CONSTANTS,
   VERDICTS,
   VERDICT_CODES,
+  buildVerdictSummary,
   clamp,
   computeSha256Hex,
   createCitation,
@@ -183,7 +184,7 @@ function normalizeDateKey(tsOrDate) {
 }
 
 /**
- * Deterministic 6-Verdict classifier matching §5-1.
+ * Deterministic Directional verdict classifier matching §5-1.
  */
 export function classifyVerdict({
   hds,
@@ -227,7 +228,9 @@ export function classifyVerdict({
   if (hds >= 68) return VERDICT_CODES.CROWD_HARVESTED;
   if (hmo >= 0.45) return VERDICT_CODES.HOUSE_MONEY_OVERHANG;
   if (uws >= 0.5) return VERDICT_CODES.UNDERWATER_STANDOFF;
-  if (cor >= 0.5) return VERDICT_CODES.SILENT_DISTRIBUTION;
+  if (cor >= 0.5) {
+    return priceReturnRatio != null && roundTo(priceReturnRatio * 100, 2) < 0 ? VERDICT_CODES.SILENT_DISTRIBUTION : VERDICT_CODES.MIXED_EXITS;
+  }
   return VERDICT_CODES.CONVICTION_ACCUMULATION;
 }
 
@@ -636,11 +639,15 @@ export function computeForensicMetrics({
   let lcas = 0;
   let phd = 0;
   let holderGrowthRatio = 0;
-  let priceReturnRatio = 0;
+  let priceReturnRatio = null;
 
-  if (sortedOhlcv.length >= 2) {
-    const pFirst = sortedOhlcv[0].close;
-    const pLast = sortedOhlcv[sortedOhlcv.length - 1].close;
+  // Analyst sends up to 90 daily candles for the chart. The report uses
+  // the most recent 30 UTC calendar dates, including the latest close.
+  const lastDay = Date.parse(sortedOhlcv.at(-1)?.date);
+  const priceWindow = sortedOhlcv.filter(c => Date.parse(c.date) >= lastDay - 29 * 86400000);
+  if (priceWindow.length >= 2) {
+    const pFirst = priceWindow[0].close;
+    const pLast = priceWindow.at(-1).close;
     if (pFirst > 0) {
       priceReturnRatio = (pLast - pFirst) / pFirst;
     }
@@ -689,10 +696,8 @@ export function computeForensicMetrics({
     const first = aligned[0];
     const last = aligned[aligned.length - 1];
     holderGrowthRatio = (last.holderCount - first.holderCount) / Math.max(first.holderCount, 1);
-    if (first.priceUsd > 0) {
-      priceReturnRatio = (last.priceUsd - first.priceUsd) / Math.max(first.priceUsd, EPS);
-    }
-    phd = clamp((holderGrowthRatio - priceReturnRatio) / (1 + Math.abs(priceReturnRatio)), -1, 1);
+    // Holder sampling must never change the OHLCV return window.
+    if (priceReturnRatio !== null) phd = clamp((holderGrowthRatio - priceReturnRatio) / (1 + Math.abs(priceReturnRatio)), -1, 1);
   }
 
   // ---------------------------------------------------------------------------
@@ -720,9 +725,16 @@ export function computeForensicMetrics({
     totalTraderCount: normalizedTraders.length,
   });
 
+  const holderGrowthPct = isShortHistory ? null : roundTo(holderGrowthRatio * 100, 2);
+  const priceReturnPct = priceReturnRatio === null ? null : roundTo(priceReturnRatio * 100, 2);
   const verdictBase = VERDICTS[verdictCode] || VERDICTS[VERDICT_CODES.CONVICTION_ACCUMULATION];
   const verdict = {
     ...verdictBase,
+    summary: buildVerdictSummary(verdictCode, {
+      holderGrowthPct,
+      priceReturnPct,
+      shortHistory: isShortHistory,
+    }),
     hds,
   };
 
@@ -764,11 +776,12 @@ export function computeForensicMetrics({
     hds,
     top20RealizedUsd,
     top20UnrealizedUsd: roundTo(top20UnrealizedUsd, 2),
+    positiveWinnerCount: positiveWinners.length,
     winnerAvgBuyUsd: winnerAvgBuyUsd > 0 ? Number(winnerAvgBuyUsd.toPrecision(6)) : 0,
     winnerAvgSellUsd: winnerAvgSellUsd > 0 ? Number(winnerAvgSellUsd.toPrecision(6)) : 0,
     top40AvgCostUsd: top40AvgCostUsd > 0 ? Number(top40AvgCostUsd.toPrecision(6)) : 0,
-    holderGrowthPct: roundTo(holderGrowthRatio * 100, 2),
-    priceReturnPct: roundTo(priceReturnRatio * 100, 2),
+    holderGrowthPct,
+    priceReturnPct,
     botVolumeShare: roundTo(botVolumeShare, 4),
     auditedDexWhales: capTableMeta.auditedDexWhales,
     cexVaultsExcluded: capTableMeta.cexTransferVaultsExcluded,
@@ -810,7 +823,7 @@ export function computeForensicMetrics({
       externalUrl: cgTokenUrl,
       notes:
         metrics.wsm > 0
-          ? `Winner Spread Multiple (WSM) = ${metrics.wsm}x (avg buy ${formatPrice(metrics.winnerAvgBuyUsd)} -> avg sell ${formatPrice(metrics.winnerAvgSellUsd)}). ${botExcludedTraders.length} labeled/behavioral HFT & MEV accounts excluded.`
+          ? `Winner Spread Multiple (WSM) = ${metrics.wsm}x across ${positiveWinners.length} profitable wallets (weighted avg buy ${formatPrice(metrics.winnerAvgBuyUsd)} -> weighted avg sell ${formatPrice(metrics.winnerAvgSellUsd)}). ${botExcludedTraders.length} labeled/behavioral HFT & MEV accounts excluded.`
           : `${botExcludedTraders.length} labeled/behavioral HFT, MEV, and zero-spread churn accounts excluded from COR numerator.`,
     }),
     createCitation({
@@ -842,7 +855,7 @@ export function computeForensicMetrics({
       formula: 'LCAS = sum(dH > 0 at C >= 0.85*P_sell or C < 0.85*P_max) / sum(dH > 0); PHD = clip((g_H - r_P)/(1 + |r_P|), -1, 1)',
       substitution: isShortHistory
         ? `holders_chart points = ${sortedHolders.length} (< 2); LCAS = 0, PHD = 0 (SHORT_HISTORY renormalized)`
-        : `g_H = ${roundTo(holderGrowthRatio, 4)}, r_P = ${roundTo(priceReturnRatio, 4)} => PHD = ${metrics.phd}; LCAS = ${metrics.lcas}`,
+        : `g_H = ${roundTo(holderGrowthRatio, 4)}, r_P = ${priceReturnRatio === null ? 'unknown' : roundTo(priceReturnRatio, 4)} => PHD = ${metrics.phd}; LCAS = ${metrics.lcas}`,
       endpoint:
         dataTier === DATA_TIERS.ANALYST
           ? `/onchain/networks/solana/tokens/${mint}/holders_chart?days=30`

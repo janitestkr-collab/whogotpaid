@@ -1,3 +1,4 @@
+import { describeHolderDirection, priceDirection, trendSummary } from './directions.js';
 /**
  * WhoGotPaid — 2× Retina HTML5 <canvas> 1200×630 Evidence Card PNG Generator
  * Renders at 2400×1260 backing store, exports exact 1200×630 PNG (typically 45–95KB <= 120KB).
@@ -263,7 +264,7 @@ function drawMiniCanyon(ctx, x, y, w, h, dossier) {
     ctx.fillStyle = '#5C5852';
     ctx.fillText('↑ OFF-SCALE', gx + 6, gy + 6.5);
 
-    let pxCursor = gx + 80;
+    let pxCursor = gx + 96;
     for (const b of aboveBands) {
       const mult = spotPrice > 0 ? b.val / spotPrice : 0;
       const multTag = mult >= 1.5 ? ` (${mult >= 10 ? Math.round(mult) : mult.toFixed(1)}×)` : '';
@@ -378,6 +379,108 @@ function drawMiniCanyon(ctx, x, y, w, h, dossier) {
 }
 
 /**
+ * Pure helper computing dynamic wallet counts, consistent holder-direction subhead,
+ * and KPI card text so headline, dossier summary, and exported 1200x630 PNG stay 100% aligned.
+ */
+export function buildEvidenceCardModel(dossier) {
+  const example = dossier?.dataTier === 'SNAPSHOT_VERIFIED';
+  const verdict = dossier?.verdict || {};
+  const m = dossier?.metrics || {};
+  const corPct = toPct(m.cor);
+  const hmoPct = toPct(m.hmo);
+  const uwsPct = toPct(m.uws);
+  const holderDelta = m.holderGrowthPct ?? NaN;
+  const priceDelta = m.priceReturnPct ?? NaN;
+  const shortHistory = Array.isArray(dossier?.flags) && dossier.flags.includes('SHORT_HISTORY');
+
+  const explicitWinners = Number(m.positiveWinnerCount);
+  const fallbackWinners = (Array.isArray(dossier?.paystub?.topWinners) ? dossier.paystub.topWinners : [])
+    .filter((w) => !w.isBot && Number(w.realizedUsd) > 0).length;
+  const winnerCount = Number.isFinite(explicitWinners) && explicitWinners >= 0
+    ? Math.round(explicitWinners)
+    : fallbackWinners;
+
+  const auditedWhales = Math.max(
+    0,
+    Math.round(
+      Number(
+        m.auditedDexWhales ??
+        dossier?.paystub?.capTableMeta?.auditedDexWhales ??
+        dossier?.paystub?.capTable?.length ??
+        0
+      )
+    )
+  );
+
+  const holderDirection = describeHolderDirection(holderDelta, { shortHistory }).state;
+  const subhead = example
+    ? 'These wallet histories illustrate the calculation. They do not describe actual investor returns.'
+    : trendSummary(m, shortHistory);
+
+  const walletNoun = winnerCount === 1 ? 'wallet' : 'wallets';
+  const whaleNoun = auditedWhales === 1 ? 'whale' : 'whales';
+
+  const fourthKpi =
+    holderDirection === 'flat' || holderDirection === 'unknown'
+      ? {
+          label: '30D PRICE / UWS',
+          val: `${formatSignedPct(priceDelta, 1)} | ${uwsPct != null ? `${uwsPct.toFixed(0)}% UWS` : '—'}`,
+          sub: holderDirection === 'flat' ? 'Holders held flat | below cost' : 'Short history | below cost',
+          color: priceDelta < 0 ? '#C42B2B' : '#1B6E4B',
+          fontSize: 20,
+        }
+      : holderDirection === 'fell'
+        ? {
+            label: '30D HOLDER Δ / UWS',
+            val: `${formatSignedPct(holderDelta, 1)} | ${uwsPct != null ? `${uwsPct.toFixed(0)}% UWS` : '—'}`,
+            sub: 'Holders fell | below cost',
+            color: '#C42B2B',
+            fontSize: 20,
+          }
+        : {
+            label: '30D HOLDER Δ / UWS',
+            val: `${formatSignedPct(holderDelta, 1)} | ${uwsPct != null ? `${uwsPct.toFixed(0)}% UWS` : '—'}`,
+            sub: 'Holders rose | below cost',
+            color: '#1B6E4B',
+            fontSize: 20,
+          };
+
+  const kpis = [
+    {
+      label: 'CASH-OUT RATIO (COR)',
+      val: corPct != null ? `${corPct.toFixed(1)}%` : '—',
+      sub: winnerCount > 0 ? `${winnerCount} profitable ${walletNoun} exited` : 'Audited winners exited',
+      color: '#C42B2B',
+      fontSize: 24,
+    },
+    {
+      label: 'HOUSE-MONEY OVERHANG',
+      val: hmoPct != null ? `${hmoPct.toFixed(1)}%` : '—',
+      sub: auditedWhales > 0 ? `${auditedWhales} audited DEX ${whaleNoun}` : 'Audited DEX cost covered',
+      color: '#93500A',
+      fontSize: 24,
+    },
+    {
+      label: winnerCount > 0 ? `REALIZED PROFIT (${winnerCount} WALLETS)` : 'REALIZED PROFIT',
+      val: formatUsdCompact(m.top20RealizedUsd),
+      sub: winnerCount > 0 ? `${winnerCount} non-bot ${walletNoun} cashed out` : 'Non-bot winners cashed out',
+      color: '#000000',
+      fontSize: 24,
+    },
+    fourthKpi,
+  ];
+
+  return {
+    subhead,
+    holderDirection,
+    priceDirection: priceDirection(priceDelta),
+    winnerCount,
+    auditedWhales,
+    kpis,
+  };
+}
+
+/**
  * Generates a 1200×630 PNG Evidence Card from a canonical Dossier object.
  */
 export async function renderEvidenceCardPng(dossier, options = {}) {
@@ -403,8 +506,8 @@ export async function renderEvidenceCardPng(dossier, options = {}) {
   const stampBg = verdict.bg || '#FCEAEA';
   const stampBorder = verdict.border || '#E8B3B3';
 
-  // 1. Newsprint paper fill
-  ctx.fillStyle = '#FBF8F3';
+  // 1. Newsprint paper fill (Wired broadsheet #FAF9F6)
+  ctx.fillStyle = '#FAF9F6';
   ctx.fillRect(0, 0, OUT_W, OUT_H);
 
   // 2. Top 6px verdict accent bar
@@ -412,25 +515,25 @@ export async function renderEvidenceCardPng(dossier, options = {}) {
   ctx.fillRect(0, 0, OUT_W, 6);
 
   // 3. Masthead Header
-  ctx.fillStyle = '#141413';
+  ctx.fillStyle = '#000000';
   ctx.font = '700 22px "Newsreader", Georgia, serif';
   ctx.fillText('WHOGOTPAID', 44, 48);
 
-  ctx.fillStyle = '#5C5852';
+  ctx.fillStyle = '#555555';
   ctx.font = '600 12px "JetBrains Mono", ui-monospace, monospace';
-  ctx.fillText(example ? '·  ILLUSTRATIVE WALLET EXAMPLE' : '·  SOLANA WALLET REPORT', 240, 46);
+  ctx.fillText(example ? 'SAMPLE DOSSIER (KEYLESS LOCAL)' : 'COINGECKO ANALYST FORENSICS', 240, 46);
 
-  // Token identity pill
+  // Token identity line
   const sym = dossier?.token?.symbol ? `$${dossier.token.symbol}` : 'SOLANA TOKEN';
   const priceStr = formatPriceCompact(dossier?.token?.priceUsd);
   const fdvStr = dossier?.token?.fdvUsd ? `FDV ${formatUsdCompact(dossier.token.fdvUsd)}` : '';
-  const metaLine = [sym, example ? 'Example on ' + String(dossier.fetchedAtUtc).slice(0, 10) : priceStr, example ? '' : fdvStr].filter(Boolean).join('  ·  ');
-  ctx.fillStyle = '#141413';
+  const metaLine = [sym, example ? 'Sample snapshot ' + String(dossier.fetchedAtUtc).slice(0, 10) : priceStr, example ? '' : fdvStr].filter(Boolean).join('  |  ');
+  ctx.fillStyle = '#000000';
   ctx.font = '700 13px "JetBrains Mono", ui-monospace, monospace';
   ctx.fillText(metaLine, 44, 76);
 
   // Header bottom rule
-  ctx.strokeStyle = '#141413';
+  ctx.strokeStyle = '#000000';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(44, 90);
@@ -489,10 +592,9 @@ export async function renderEvidenceCardPng(dossier, options = {}) {
     ctx.fillText(line, 44, headStartY + idx * lineStep);
   });
 
-  // Subhead
-  const subhead = example ? 'These wallet histories illustrate the calculation. They do not describe actual investor returns.' :
-    dossier?.verdict?.summary ||
-    'Computed deterministically from CoinGecko on-chain PnL & Solana Mainnet RPC.';
+  // Subhead & 4 Crisp KPI Cells (2x2 grid) from unified evidence card model
+  const cardModel = buildEvidenceCardModel(dossier);
+  const subhead = cardModel.subhead;
   ctx.fillStyle = '#5C5852';
   ctx.font = '500 13.5px "Plus Jakarta Sans", system-ui, sans-serif';
   const subWrapped = wrapTextLines(ctx, subhead, leftW, 2);
@@ -502,42 +604,7 @@ export async function renderEvidenceCardPng(dossier, options = {}) {
   });
 
   // 6. Left Column: 4 Crisp KPI Cells (2x2 grid)
-  const m = dossier?.metrics || {};
-  const corPct = toPct(m.cor);
-  const hmoPct = toPct(m.hmo);
-  const uwsPct = toPct(m.uws);
-  const holderDelta = Number(m.holderGrowthPct);
-
-  const kpis = [
-    {
-      label: 'CASH-OUT RATIO (COR)',
-      val: corPct != null ? `${corPct.toFixed(1)}%` : '—',
-      sub: 'Top-20 winner profit exited',
-      color: '#C42B2B',
-      fontSize: 24,
-    },
-    {
-      label: 'HOUSE-MONEY OVERHANG',
-      val: hmoPct != null ? `${hmoPct.toFixed(1)}%` : '—',
-      sub: 'Top-40 supply on free principal',
-      color: '#93500A',
-      fontSize: 24,
-    },
-    {
-      label: 'TOP-20 REALIZED PROFIT',
-      val: formatUsdCompact(m.top20RealizedUsd),
-      sub: 'Non-bot winners cashed out',
-      color: '#141413',
-      fontSize: 24,
-    },
-    {
-      label: '30D HOLDER Δ / UWS',
-      val: `${formatSignedPct(holderDelta, 1)} · ${uwsPct != null ? `${uwsPct.toFixed(0)}% UWS` : '—'}`,
-      sub: 'Crowd inflow · whales underwater',
-      color: '#1B6E4B',
-      fontSize: 20,
-    },
-  ];
+  const kpis = cardModel.kpis;
 
   const kpiStartY = 336;
   kpis.forEach((k, idx) => {

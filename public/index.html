@@ -3,22 +3,22 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WhoGotPaid: The Solana Harvest &amp; Cost-Basis Broadsheet</title>
-  <meta name="description" content="Inspect recent Solana pool trades. Explore six illustrative wallet histories and check how each score was calculated." />
-  <meta name="theme-color" content="#FBF8F3" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23111318'/%3E%3Ctext x='16' y='22' font-family='Georgia,serif' font-weight='700' font-size='18' fill='%23FBF8F3' text-anchor='middle'%3EW%3C/text%3E%3C/svg%3E" />
+  <title>WhoGotPaid: The Solana Extraction &amp; Cost-Basis Broadsheet</title>
+  <meta name="description" content="Live CoinGecko Analyst forensics on Solana: see who cashed out, where whales bought, and where your wallet sits on The Extraction Canyon." />
+  <meta name="theme-color" content="#FAF9F6" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000000'/%3E%3Ctext x='16' y='22' font-family='Georgia,serif' font-weight='700' font-size='18' fill='%23FFFFFF' text-anchor='middle'%3EW%3C/text%3E%3C/svg%3E" />
 
   <!-- Open Graph / X Card defaults (dynamically rewritten by Cloudflare Worker HTMLRewriter on /r/:slug) -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="WhoGotPaid" />
-  <meta property="og:title" content="WhoGotPaid: The Solana Harvest &amp; Cost-Basis Broadsheet" />
-  <meta property="og:description" content="Inspect recent Solana pool trades. Explore six illustrative wallet histories and check how each score was calculated." />
+  <meta property="og:title" content="WhoGotPaid: The Solana Extraction &amp; Cost-Basis Broadsheet" />
+  <meta property="og:description" content="Live CoinGecko Analyst forensics on Solana: strip CEX vaults and HFT bots to expose real whale cash-out ceilings and wallet cost basis." />
   <meta property="og:image" content="https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/og/static-fallback.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="WhoGotPaid: The Solana Harvest &amp; Cost-Basis Broadsheet" />
-  <meta name="twitter:description" content="Inspect recent Solana pool trades. Explore six illustrative wallet histories and check how each score was calculated." />
+  <meta name="twitter:title" content="WhoGotPaid: The Solana Extraction &amp; Cost-Basis Broadsheet" />
+  <meta name="twitter:description" content="Live CoinGecko Analyst forensics on Solana: strip CEX vaults and HFT bots to expose real whale cash-out ceilings and wallet cost basis." />
   <meta name="twitter:image" content="https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev/og/static-fallback.png" />
 
   <!-- Server-side route bootstrap hooks -->
@@ -30,29 +30,19 @@
   <!-- Editorial Typography -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,600;6..72,700&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="/styles.css" />
-  <style>
-    /* Hallmark · v2.0.0 · genre: editorial · theme: custom (archival newsprint broadsheet) · redesign: polish */
-    html, body { overflow-x: clip; }
-    a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
-    button:active:not(:disabled), a:active { border-color: var(--ink); }
-    button:disabled, input:disabled { background: var(--inset); color: var(--ink-muted); cursor: not-allowed; }
-  </style>
 </head>
 <body>
-  <!-- Sticky 48px Broadsheet Masthead -->
+  <!-- Compact 48px Broadsheet Masthead -->
   <header class="masthead" id="masthead" role="banner">
     <div class="masthead-inner">
       <div class="masthead-left">
         <a href="/" class="brand-mark" id="brandHomeLink" aria-label="WhoGotPaid Home">
           <span class="brand-wordmark">WHOGOTPAID</span>
         </a>
-        <div class="slot-pill" id="slotPill" title="Latest Solana RPC response">
-          <span class="slot-dot" aria-hidden="true"></span>
-          <span class="mono" id="slotValue">Checking Solana</span>
-        </div>
+        <span class="slot-meta mono" id="slotValue" title="Latest Solana Mainnet RPC slot">Checking Solana</span>
       </div>
 
       <form class="omnibox" id="omniboxForm" role="search" aria-label="Audit any Solana Mint or Wallet">
@@ -74,170 +64,188 @@
     </div>
   </header>
 
-  <!-- Main Editorial Canvas -->
+  <!-- Main Editorial Broadsheet -->
   <main class="broadsheet" id="broadsheetMain">
-    <!-- Loading / Error Banner (hidden by default) -->
     <div class="status-banner hidden" id="statusBanner" role="status" aria-live="polite"></div>
 
     <!-- TOKEN DOSSIER VIEW -->
     <div id="dossierView" class="hidden" aria-busy="true">
-      <!-- 1. Hero Lead (Above the Fold) -->
+      <!-- GROUP 1: Editorial Lead + Verdict Stamp + Hairline Metrics -->
       <section class="hero-lead" aria-label="Forensic Verdict Lead">
-        <div class="hero-eyebrow">
+        <div class="token-meta-row">
           <div class="token-identity">
             <span class="token-ticker" id="heroTicker">…</span>
             <span class="token-name" id="heroName"></span>
-            <span class="eyebrow-sep" aria-hidden="true"></span>
+            <span class="meta-sep" aria-hidden="true"></span>
             <span class="mono token-price" id="heroPrice">$--</span>
             <span class="mono token-delta" id="heroDelta">--</span>
-            <span class="eyebrow-sep" aria-hidden="true"></span>
+            <span class="meta-sep" id="fdvSep" aria-hidden="true"></span>
             <span class="mono token-fdv" id="heroFdv">FDV --</span>
+            <span class="meta-sep hidden" id="inlineFlowSep" aria-hidden="true"></span>
+            <span class="inline-pool-stat mono" id="inlinePoolFlow"></span>
           </div>
           <div class="tier-badges" id="heroTierBadges">
-            <span class="tier-pill" id="dataTierPill">Loading sources</span>
+            <span class="source-label" id="dataTierLabel">Loading sources</span>
           </div>
         </div>
 
-        <div class="pool-flow" id="poolFlow"></div>
+        <!-- Expanded pool-flow panel shown ONLY when scoreAvailable === false (Pool data only) -->
+        <div class="pool-flow hidden" id="poolFlow"></div>
+
         <div class="hero-grid">
           <div class="hero-headline-col">
             <h1 class="hero-headline" id="heroHeadline">
-              Checking this token
+              Checking this Solana token
             </h1>
             <p class="hero-subhead" id="heroSubhead">
-              Checking wallet coverage.
+              Checking CoinGecko Analyst wallet coverage and Solana RPC state.
             </p>
           </div>
 
           <aside class="verdict-stamp-wrap" aria-label="Editorial Forensic Verdict">
             <div class="verdict-stamp tone-neutral" id="verdictStamp">
-              <div class="verdict-stamp-kicker" id="scoreOrigin">Wallet score</div>
               <div class="verdict-stamp-label" id="verdictLabel">Auditing</div>
               <div class="verdict-stamp-score mono">
-                HDS <strong id="verdictHds">--</strong>/100
+                <span id="scoreOrigin">HDS</span> <strong id="verdictHds">--</strong>/100
               </div>
             </div>
-            <p class="verdict-footnote">
-              WhoGotPaid calculation
-            </p>
           </aside>
         </div>
+
       </section>
 
-      <!-- 2. 4-Metric KPI Strip (strict [1] -> [2] -> [3] -> [4] reading order) -->
+      <!-- Inline 4-Metric Hairline Ticker (strict [1] -> [2] -> [3] -> [4] order) -->
       <section class="kpi-strip" aria-label="Core Forensic Metrics">
-        <div class="kpi-cell">
-          <div class="kpi-head">
-            <span class="kpi-label">Cash-out ratio (COR)</span>
-            <button type="button" class="cite-chip" data-cite-index="1" title="Inspect COR &amp; Realized Profit source">[1]</button>
+          <div class="kpi-cell">
+            <div class="kpi-head">
+              <span class="kpi-label">Cash-out ratio (COR)</span>
+              <button type="button" class="cite-chip" data-cite-index="1" title="Inspect COR &amp; realized profit source">[1]</button>
+            </div>
+            <div class="kpi-value mono" id="kpiCor">--</div>
+            <div class="kpi-caption" id="kpiCorCaption">Weighted by realized profit</div>
           </div>
-          <div class="kpi-value mono" id="kpiCor">--</div>
-          <div class="kpi-caption" id="kpiCorCaption">Weighted by realized profit</div>
-        </div>
 
-        <div class="kpi-cell">
-          <div class="kpi-head">
-            <span class="kpi-label">House-money overhang (HMO)</span>
-            <button type="button" class="cite-chip" data-cite-index="2" title="Inspect HMO formula &amp; DEX whale cohort">[2]</button>
+          <div class="kpi-cell">
+            <div class="kpi-head">
+              <span class="kpi-label">House-money overhang (HMO)</span>
+              <button type="button" class="cite-chip" data-cite-index="2" title="Inspect HMO formula &amp; DEX whale cohort">[2]</button>
+            </div>
+            <div class="kpi-value mono" id="kpiHmo">--</div>
+            <div class="kpi-caption" id="kpiHmoCaption">Cost covered by realized profit</div>
           </div>
-          <div class="kpi-value mono" id="kpiHmo">--</div>
-          <div class="kpi-caption" id="kpiHmoCaption">Cost covered by realized profit</div>
-        </div>
 
-        <div class="kpi-cell">
-          <div class="kpi-head">
-            <span class="kpi-label">Holder change</span>
-            <button type="button" class="cite-chip" data-cite-index="3" title="Inspect 30-day holder wave &amp; LCAS source">[3]</button>
+          <div class="kpi-cell">
+            <div class="kpi-head">
+              <span class="kpi-label" id="kpiThirdLabel">Holder change</span>
+              <button type="button" class="cite-chip" data-cite-index="3" title="Inspect 30-day holder wave &amp; price divergence">[3]</button>
+            </div>
+            <div class="kpi-value mono" id="kpiRealized">--</div>
+            <div class="kpi-caption" id="kpiHolderCaption">30-day holder growth vs. price</div>
           </div>
-          <div class="kpi-value mono" id="kpiRealized">--</div>
-          <div class="kpi-caption" id="kpiHolderCaption">30-day holder growth vs. late-crowd arrival</div>
-        </div>
 
-        <div class="kpi-cell">
-          <div class="kpi-head">
-            <span class="kpi-label">Value below cost (UWS)</span>
-            <button type="button" class="cite-chip" data-cite-index="4" title="Inspect Underwater Whales &amp; DEX cost basis">[4]</button>
+          <div class="kpi-cell">
+            <div class="kpi-head">
+              <span class="kpi-label">Value below cost (UWS)</span>
+              <button type="button" class="cite-chip" data-cite-index="4" title="Inspect underwater whales &amp; DEX cost basis">[4]</button>
+            </div>
+            <div class="kpi-value mono" id="kpiHolderUws">--</div>
+            <div class="kpi-caption" id="kpiUwsCaption">Share of tracked value below cost</div>
           </div>
-          <div class="kpi-value mono" id="kpiHolderUws">--</div>
-          <div class="kpi-caption" id="kpiUwsCaption">Share of tracked value below its purchase price</div>
-        </div>
       </section>
 
-      <!-- 3. Signature Exhibit A: The Extraction Canyon -->
+      <!-- GROUP 2: Signature Anchor Scene: Exhibit A (The Extraction Canyon) + Inline Check My Wallet -->
       <section class="exhibit-plate canyon-section" aria-label="The Extraction Canyon Chart">
         <div class="exhibit-header">
-          <div>
-            <h2 class="exhibit-title">Exhibit A · Holders, price and selling ranges</h2>
-            <p class="exhibit-sublabel">The Extraction Canyon</p>
-          </div>
+          <h2 class="exhibit-title">Exhibit A: The Extraction Canyon</h2>
           <div class="crosshair-readout mono" id="canyonReadout" aria-live="polite">
             <span>Hover chart to scrub daily divergence</span>
           </div>
         </div>
 
-        <!-- Inline Plot My Wallet Tray (hidden until toggled) -->
-        <div class="plot-wallet-tray hidden" id="plotWalletTray">
+        <!-- Always-Visible Inline Cost-Basis Comparison Bar -->
+        <div class="wallet-pin-bar" id="plotWalletTray">
+          <div class="pin-presets" role="group" aria-label="One-click cost basis comparisons">
+            <button type="button" class="btn-pin" id="btnPinRetail" data-preset-pin="retail">Compare Avg Holder Cost</button>
+            <button type="button" class="btn-pin" id="btnPinWhale" data-preset-pin="whale">Compare Top Whale Exit</button>
+          </div>
+
           <form class="plot-wallet-form" id="plotWalletForm">
-            <label for="plotWalletInput" class="plot-wallet-label">Pin Wallet Entry on Chart:</label>
+            <label for="plotWalletInput" class="sr-only">Compare any Solana wallet average cost</label>
             <input
               type="text"
               id="plotWalletInput"
               class="plot-wallet-input mono"
-              placeholder="Enter any Solana wallet address..."
+              placeholder="Compare any Solana wallet avg cost"
               autocomplete="off"
               spellcheck="false"
             />
-            <button type="submit" class="btn-secondary" id="plotWalletSubmit">Plot Entry</button>
-            <button type="button" class="btn-ghost" id="plotWalletOpenFull" title="Open Full Personal Wallet Paystub">Full Paystub ↗</button>
-            <button type="button" class="btn-ghost" id="plotWalletClear">Clear</button>
+            <button type="submit" class="btn-secondary btn-compact" id="plotWalletSubmit">Compare Cost</button>
+            <button type="button" class="btn-ghost btn-compact hidden" id="plotWalletOpenFull">Full Paystub</button>
+            <button type="button" class="btn-ghost btn-compact hidden" id="plotWalletClear">Clear</button>
           </form>
-          <div class="plot-wallet-result hidden" id="plotWalletResult"></div>
         </div>
+        <div class="plot-wallet-result hidden" id="plotWalletResult" role="status" aria-live="polite"></div>
 
-        <p class="chart-scroll-hint" aria-hidden="true">Swipe chart horizontally to inspect timeline &amp; exit bands</p>
+        <p class="chart-scroll-hint" aria-hidden="true">Swipe chart horizontally to inspect timeline and exit bands</p>
         <div class="canyon-svg-wrap" id="canyonChartContainer">
           <!-- Responsive SVG rendered by canyon-chart.js -->
         </div>
 
         <div class="canyon-legend">
           <div class="legend-items">
-            <span class="legend-item"><i class="swatch swatch-ink"></i>Daily Price (dashed = pre-migration pool)</span>
+            <span class="legend-item"><i class="swatch swatch-ink"></i>Daily price</span>
             <span class="legend-item"><i class="swatch swatch-wave"></i>Holders (right axis)</span>
-            <span class="legend-item"><i class="swatch swatch-crimson"></i>Winner Sell Ceiling</span>
-            <span class="legend-item"><i class="swatch swatch-amber"></i>Top-40 Cost Basis</span>
-            <span class="legend-item"><i class="swatch swatch-forest"></i>Winner Buy Floor</span>
+            <span class="legend-item"><i class="swatch swatch-crimson"></i>Winner sell ceiling</span>
+            <span class="legend-item"><i class="swatch swatch-amber"></i>Top-40 DEX cost</span>
+            <span class="legend-item"><i class="swatch swatch-forest"></i>Winner buy floor</span>
           </div>
           <span class="canyon-note mono" id="canyonPoolNote"></span>
         </div>
       </section>
 
-      <!-- 4. 1-Click Viral Media Action Bar -->
-      <section class="action-bar" aria-label="Evidence Export, Permalink &amp; On-Chain Actions">
+      <!-- GROUP 3: Streamlined Action Toolbar (<=1 Primary CTA, <=4 Top-Level Choices) -->
+      <section class="action-bar" aria-label="Evidence Export, On-Chain Stamp and Share Actions">
         <div class="action-group">
-          <button type="button" class="btn-primary" id="btnExportPng">Export 1200×630 PNG</button>
-          <button type="button" class="btn-secondary" id="btnShareX">Share to X</button>
-          <button type="button" class="btn-secondary" id="btnPublishPermalink">Publish Permalink</button>
-          <button type="button" class="btn-cobalt" id="btnStampBlink">Stamp On-Chain (Blink)</button>
-          <button type="button" class="btn-secondary" id="btnTogglePlotWallet">Plot My Wallet</button>
-          <button type="button" class="btn-secondary" id="btnEmbedWidget">Embed Widget</button>
+          <button type="button" class="btn-primary" id="btnExportPng">Export 1200×630 Forensic Card</button>
+          <button type="button" class="btn-secondary" id="btnStampBlink">Stamp On-Chain</button>
+
+          <button
+            type="button"
+            class="btn-secondary share-menu-trigger"
+            id="btnShareMenu"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            popovertarget="shareMenuPopover"
+          >
+            Share
+            <svg class="chevron-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" />
+            </svg>
+          </button>
+          <!-- Placed immediately after trigger per Modern Web Guidance to prevent implicit aria-details -->
+          <div id="shareMenuPopover" class="share-popover" popover="auto">
+            <div class="share-menu-list" focusgroup="menu nomemory" aria-labelledby="btnShareMenu">
+              <button type="button" class="share-menu-item" id="btnShareX">Share to X (copies card)</button>
+              <button type="button" class="share-menu-item" id="btnPublishPermalink">Publish Permalink</button>
+              <button type="button" class="share-menu-item" id="btnEmbedWidget">Embed Widget</button>
+            </div>
+          </div>
         </div>
+
         <button type="button" class="btn-sources" id="btnInspectSources">
-          Inspect Sources <span class="mono" id="sourcesCountRange">[1-6]</span> ▸
+          Sources <span class="mono" id="sourcesCountRange">[1-6]</span>
         </button>
       </section>
 
-      <!-- 5. Bottom Mirror Panel: The Paystub Ledger -->
+      <!-- BELOW THE FOLD: The Paystub Ledger (Exhibits B & C + Solana Fine Print & Receipts) -->
       <section class="mirror-grid" aria-label="The Paystub Ledger">
         <!-- Left Column: Who Already Got Paid -->
         <article class="exhibit-plate ledger-col">
           <div class="exhibit-header compact">
-            <div>
-              <h2 class="exhibit-title">Exhibit B · Largest realized profits</h2>
-              <p class="exhibit-sublabel">Who already got paid</p>
-            </div>
+            <h2 class="exhibit-title">Exhibit B: Largest realized profits</h2>
             <div class="bar-key mono">
-              <span class="key-realized">■ Cashed Out</span>
-              <span class="key-unrealized">■ Remaining</span>
+              <span class="key-realized">Cashed out</span>
+              <span class="key-unrealized">Remaining</span>
             </div>
           </div>
 
@@ -250,11 +258,8 @@
         <div class="right-mirror-stack">
           <article class="exhibit-plate cap-col">
             <div class="exhibit-header compact">
-              <div>
-                <h2 class="exhibit-title">Exhibit C · Cost by wallet</h2>
-                <p class="exhibit-sublabel">Cap-table cost-basis strip</p>
-              </div>
-              <div class="cap-hover-readout mono" id="capReadout">Hover a whale dot</div>
+              <h2 class="exhibit-title" id="capExhibitTitle">Exhibit C: Cap-table cost basis</h2>
+              <div class="cap-hover-readout mono" id="capReadout">Select a whale dot</div>
             </div>
 
             <p class="chart-scroll-hint" aria-hidden="true">Swipe chart horizontally to inspect whale cost basis</p>
@@ -263,17 +268,17 @@
             </div>
 
             <div class="cap-legend">
-              <span><i class="dot-key dot-crimson"></i>In Profit / House Money</span>
-              <span><i class="dot-key dot-amber"></i>Underwater (Breakeven Wall)</span>
-              <span><i class="rule-key"></i>NOW Price</span>
+              <span><i class="dot-key dot-crimson"></i>In profit / house money</span>
+              <span><i class="dot-key dot-amber"></i>Underwater</span>
+              <span><i class="rule-key"></i>Current spot price</span>
             </div>
           </article>
 
           <!-- Solana On-Chain Fine Print Strip -->
           <article class="exhibit-plate fineprint-box">
             <div class="fineprint-head">
-              <span class="exhibit-kicker">Solana on-chain fine print</span>
-              <button type="button" class="cite-chip" data-cite-index="5" title="Inspect Solana RPC Audit &amp; Excluded Vaults">[5]</button>
+              <h2 class="exhibit-title-sm">Solana on-chain fine print</h2>
+              <button type="button" class="cite-chip" data-cite-index="5" title="Inspect Solana RPC audit &amp; excluded vaults">[5]</button>
             </div>
             <div class="fineprint-strip" id="finePrintStrip">
               <!-- Populated by app.js -->
@@ -283,11 +288,11 @@
           <!-- Zero-DB On-Chain Fact-Stamp Ledger -->
           <article class="exhibit-plate receipts-box">
             <div class="fineprint-head">
-              <div>
-                <span class="exhibit-kicker">On-chain receipts</span>
+              <div class="receipts-title-group">
+                <h2 class="exhibit-title-sm">On-chain receipts</h2>
                 <span class="mono receipts-ref" id="receiptsRefKey"></span>
               </div>
-              <button type="button" class="cite-chip" data-cite-index="6" title="Inspect Zero-DB Reference Key Ledger">[6]</button>
+              <button type="button" class="cite-chip" data-cite-index="6" title="Inspect zero-DB reference key ledger">[6]</button>
             </div>
             <div class="receipts-list" id="onChainReceiptsList">
               <!-- Populated by app.js -->
@@ -305,28 +310,29 @@
 
   <!-- Progressive Disclosure: Fact-Check Drawer (Right 380px Slide-Over, CLOSED by default) -->
   <div class="drawer-backdrop hidden" id="drawerBackdrop" aria-hidden="true"></div>
-  <aside class="fact-drawer" id="factDrawer" aria-hidden="true" aria-label="Provenance &amp; Fact-Check Drawer">
+  <aside class="fact-drawer" id="factDrawer" aria-hidden="true" aria-label="Provenance and Fact-Check Drawer">
     <div class="drawer-header">
-      <div>
-        <h2 class="drawer-title">Sources &amp; formulas</h2>
-        <p class="exhibit-sublabel">Provenance and fact-check ledger</p>
-      </div>
-      <button type="button" class="btn-icon-close" id="btnCloseDrawer" aria-label="Close Fact-Check Drawer">✕</button>
+      <h2 class="drawer-title">Sources &amp; formulas</h2>
+      <button type="button" class="btn-icon-close" id="btnCloseDrawer" aria-label="Close Fact-Check Drawer">
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+          <path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.6" />
+        </svg>
+      </button>
     </div>
 
     <div class="drawer-body" id="drawerBody">
       <div class="drawer-section">
-        <h3 class="drawer-section-title">Citations &amp; Substituted Math</h3>
+        <h3 class="drawer-section-title">Citations &amp; substituted math</h3>
         <ol class="citation-list" id="citationList"></ol>
       </div>
 
       <div class="drawer-section">
-        <h3 class="drawer-section-title">Excluded LP / PDA / HFT / MEV Accounts</h3>
+        <h3 class="drawer-section-title">Excluded LP, PDA, HFT &amp; MEV accounts</h3>
         <div class="hygiene-table-wrap" id="hygieneTableWrap"></div>
       </div>
 
       <div class="drawer-section">
-        <h3 class="drawer-section-title">Cryptographic Digest &amp; Telemetry</h3>
+        <h3 class="drawer-section-title">Cryptographic digest &amp; telemetry</h3>
         <div class="digest-card mono" id="digestCard"></div>
       </div>
 
@@ -344,10 +350,14 @@
     <div class="modal-panel" id="modalPanel">
       <div class="modal-header">
         <div>
-          <h2 class="modal-title" id="modalTitle">Evidence Card</h2>
-          <div class="exhibit-sublabel" id="modalKicker">WhoGotPaid Media Studio</div>
+          <h2 class="modal-title" id="modalTitle">Forensic Evidence Card</h2>
+          <div class="modal-sub" id="modalKicker">WhoGotPaid Studio</div>
         </div>
-        <button type="button" class="btn-icon-close" id="btnCloseModal" aria-label="Close dialog">✕</button>
+        <button type="button" class="btn-icon-close" id="btnCloseModal" aria-label="Close dialog">
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.6" />
+          </svg>
+        </button>
       </div>
       <div class="modal-body" id="modalBody"></div>
     </div>
@@ -356,13 +366,16 @@
   <!-- Toast Notification -->
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
-  <!-- Broadsheet Attribution Footer (Required on Every Screen) -->
+  <!-- Wired Broadsheet Black Footer Band (Mandatory CoinGecko Attribution + 1-Line Scope) -->
   <footer class="broadsheet-footer" role="contentinfo">
     <div class="footer-inner">
       <div class="footer-primary">
-        <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer" class="cg-attribution">
-          Data provided by CoinGecko
-        </a>
+        <div class="footer-brand-row">
+          <span class="footer-wordmark">WHOGOTPAID</span>
+          <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer" class="cg-attribution">
+            Data provided by CoinGecko
+          </a>
+        </div>
         <span class="footer-meta">
           <a href="/actions.json" target="_blank" rel="noopener noreferrer">Solana Actions v2.1.3</a>
           <span class="footer-sep" aria-hidden="true"></span>
@@ -371,8 +384,8 @@
           <span>MIT Open Source</span>
         </span>
       </div>
-      <p class="footer-disclaimer">
-        WhoGotPaid scores are not official CoinGecko fields. Example reports use illustrative wallet histories.
+      <p class="footer-disclaimer" id="footerScope">
+        Forensic scores (HDS, COR, HMO, LCAS, UWS) are WhoGotPaid calculations derived from CoinGecko and Solana RPC, not official CoinGecko fields.
       </p>
     </div>
   </footer>

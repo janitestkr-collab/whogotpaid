@@ -40,6 +40,7 @@ export const DATA_TIERS = Object.freeze({
 export const VERDICT_CODES = Object.freeze({
   CROWD_HARVESTED: 'CROWD_HARVESTED',
   HOUSE_MONEY_OVERHANG: 'HOUSE_MONEY_OVERHANG',
+  MIXED_EXITS: 'MIXED_EXITS',
   SILENT_DISTRIBUTION: 'SILENT_DISTRIBUTION',
   UNDERWATER_STANDOFF: 'UNDERWATER_STANDOFF',
   CONVICTION_ACCUMULATION: 'CONVICTION_ACCUMULATION',
@@ -55,7 +56,7 @@ export const VERDICTS = Object.freeze({
     bg: '#FCEAEA',
     border: '#E8B3B3',
     archetypeSlug: 'crowd-harvested',
-    summary: 'The cash-out ratio was high as the holder count rose.',
+    summary: 'Realized cash-outs were high across audited winners.',
   }),
   [VERDICT_CODES.HOUSE_MONEY_OVERHANG]: Object.freeze({
     code: VERDICT_CODES.HOUSE_MONEY_OVERHANG,
@@ -67,6 +68,16 @@ export const VERDICTS = Object.freeze({
     archetypeSlug: 'house-money-overhang',
     summary: 'Realized gains covered much of the remaining purchase cost.',
   }),
+  [VERDICT_CODES.MIXED_EXITS]: Object.freeze({
+    code: VERDICT_CODES.MIXED_EXITS,
+    label: 'PARTIAL EXITS',
+    tone: 'amber',
+    color: '#93500A',
+    bg: '#FDF3E7',
+    border: '#E9CFA8',
+    archetypeSlug: 'partial-exits',
+    summary: 'The profit-weighted cash-out ratio reached at least half.',
+  }),
   [VERDICT_CODES.SILENT_DISTRIBUTION]: Object.freeze({
     code: VERDICT_CODES.SILENT_DISTRIBUTION,
     label: 'SILENT DISTRIBUTION',
@@ -75,7 +86,7 @@ export const VERDICTS = Object.freeze({
     bg: '#FCEAEA',
     border: '#E8B3B3',
     archetypeSlug: 'silent-distribution',
-    summary: 'Holder count expanded while price slid and top traders quietly exited.',
+    summary: 'Audited winners reduced their positions.',
   }),
   [VERDICT_CODES.UNDERWATER_STANDOFF]: Object.freeze({
     code: VERDICT_CODES.UNDERWATER_STANDOFF,
@@ -108,6 +119,18 @@ export const VERDICTS = Object.freeze({
     summary: 'Top trader flow is dominated by labeled MEV, arbitrage, or zero-spread churn loops.',
   }),
 });
+
+/**
+ * Single source of truth for 30-day holder direction wording across headlines,
+ * dossier verdict summaries, UI strips, and exported 1200x630 forensic cards.
+ */
+export { describeHolderDirection } from '../../public/directions.js';
+import { trendSummary } from '../../public/directions.js';
+
+export function buildVerdictSummary(verdictCode, metrics = {}) {
+  const base = VERDICTS[verdictCode] || VERDICTS[VERDICT_CODES.CONVICTION_ACCUMULATION];
+  return base.summary + ' ' + trendSummary(metrics, metrics.shortHistory);
+}
 
 export const FLAGSHIPS = Object.freeze([
   Object.freeze({

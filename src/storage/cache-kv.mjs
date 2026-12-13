@@ -21,13 +21,12 @@ function getDefaultCache() {
 }
 
 function toCacheKey(request) {
-  if (typeof request === 'string') {
-    return new Request(request, { method: 'GET' });
-  }
-  if (request && typeof request.url === 'string') {
-    return new Request(request.url, { method: 'GET' });
-  }
-  return null;
+  const raw = typeof request === 'string' ? request : request?.url;
+  if (typeof raw !== 'string') return null;
+  const url = new URL(raw);
+  // Keep old dossiers computed over all chart candles out of 30-day reports.
+  if (url.pathname.startsWith('/api/dossier/')) url.searchParams.set('_calc', '30d-v2');
+  return new Request(url, { method: 'GET' });
 }
 
 /**
