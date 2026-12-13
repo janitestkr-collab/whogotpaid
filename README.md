@@ -1,6 +1,6 @@
 # WhoGotPaid
 
-[![MIT](https://img.shields.io/badge/License-MIT-0D0D0C.svg)](https://opensource.org/licenses/MIT) · [Open Live Broadsheet](https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev) · [Watch Demo](https://youtu.be/2SzXMCF6zrA) · [Download Video](https://github.com/janitestkr-collab/whogotpaid/releases/download/v1.0.0/demo-whogotpaid.mp4)
+[![MIT](https://img.shields.io/badge/License-MIT-0D0D0C.svg)](https://opensource.org/licenses/MIT) · [Open Live Broadsheet](https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev) · [Watch Demo](https://youtu.be/8PQxi6MmboI) · [Download Video](https://github.com/janitestkr-collab/whogotpaid/releases/download/v1.0.0/demo-whogotpaid.mp4)
 
 **Every Solana token chart shows price. WhoGotPaid shows who actually got paid.**
 
