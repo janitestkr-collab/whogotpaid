@@ -1,18 +1,18 @@
 # WhoGotPaid
 
-[![MIT](https://img.shields.io/badge/License-MIT-0D0D0C.svg)](https://opensource.org/licenses/MIT) · [Open Live Broadsheet](https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev) · [Watch Demo](https://youtu.be/8PQxi6MmboI) · [Download Video](https://github.com/janitestkr-collab/whogotpaid/releases/download/v1.0.0/demo-whogotpaid.mp4)
+[![MIT](https://img.shields.io/badge/License-MIT-0D0D0C.svg)](https://opensource.org/licenses/MIT) · [Open Live Broadsheet](https://whogotpaid.quiet-ledger-27a12e8884b5.workers.dev) · [Watch Demo](https://youtu.be/3BsyenEppMI)
 
 **Every Solana token chart shows price. WhoGotPaid shows who actually got paid.**
 
 Powered by live CoinGecko Analyst top-trader PnL, holder cost basis, and 30-day holder curves on Solana, WhoGotPaid strips CEX vaults and HFT/MEV routers to expose real whale cash-out ceilings, plots any wallet directly on **The Extraction Canyon**, and exports verifiable 1200×630 forensic cards and Solana Blink fact-stamps.
 
-## Live Analyst Proof (`$TRUMP`, Snapshot `2026-12-13 00:10 UTC` · Solana Slot `#480,801,470`)
+## Live Analyst Proof (`$TRUMP`, Snapshot `2026-12-14 06:55 UTC` · Solana Slot `#481,316,554`)
 
 | Forensic Metric | Live Reading | Tracked Cohort & Scope |
 | --- | --- | --- |
 | **Audited Winners' Realized Profit & COR** | **`$416.3M` · `90.2%` cashed out** | Profit-weighted exit share across `20` profitable non-bot winners after stripping `24` HFT/MEV bots (`92.8%` bot volume). |
-| **House-Money Overhang (HMO)** | **`100.0%` across `14` DEX whales** | Realized gains cover 100% of remaining purchase cost in the `14`-wallet audited DEX cost-basis cohort after excluding `38` CEX/transfer vaults. |
-| **Underwater Value & 30d Price** | **`76.6%` UWS · `-21.4%` 30d price** | Within the `14`-wallet audited DEX holder sample (out of `694,318` total on-chain addresses), `76.6%` of tracked value sits below weighted DEX avg cost (`$2.377`, `HDS 73/100 · CROWD HARVESTED`). |
+| **House-Money Overhang (HMO)** | **`100.0%` across `14` DEX whales** | Value-weighted realized gains cover 100% of remaining purchase cost in the `14`-wallet audited DEX cost-basis cohort after excluding `38` CEX/transfer vaults. |
+| **Underwater Value & 30d Price** | **`67%` UWS · `-18.7%` 30d price** | Within the `14`-wallet audited DEX holder sample (out of `694.3K` total on-chain addresses), `67%` of tracked value sits below weighted DEX avg cost (`$2.377`, `HDS 73/100 · CROWD HARVESTED`). |
 
 ## 60-Second Walkthrough (3 Clicks to Aha)
 

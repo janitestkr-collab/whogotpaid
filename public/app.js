@@ -94,7 +94,7 @@ function toPct(val) {
 
 function formatSignedPct(val, decimals = 1) {
   const n = Number(val);
-  if (!Number.isFinite(n)) return '—';
+  if (!Number.isFinite(n)) return '--';
   const threshold = 0.5 / 10 ** decimals;
   const norm = Math.abs(n) < threshold ? 0 : n;
   if (norm === 0) return `${(0).toFixed(decimals)}%`;
@@ -103,7 +103,7 @@ function formatSignedPct(val, decimals = 1) {
 
 function formatUsdCompact(v) {
   const n = Number(v);
-  if (!Number.isFinite(n)) return '—';
+  if (!Number.isFinite(n)) return '--';
   const sign = n < 0 ? '-' : '';
   const abs = Math.abs(n);
   if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
@@ -143,7 +143,7 @@ function setStatusBanner(text, type = 'loading') {
 function updateSlotPill(slot) {
   const el = $('slotValue');
   if (!el) return;
-  el.textContent = 'Slot unavailable';
+  el.textContent = 'CoinGecko Analyst Pro';
   if (slot && Number.isFinite(Number(slot))) {
     el.textContent = `Solana slot #${Number(slot).toLocaleString('en-US')}`;
   }
@@ -155,7 +155,7 @@ async function copyText(text, label = 'Copied to clipboard') {
     showToast(label);
     return true;
   } catch {
-    showToast('Copy failed — please select and copy manually.');
+    showToast('Copy failed. Please select and copy manually.');
     return false;
   }
 }
@@ -194,6 +194,7 @@ function showWalletView() {
   state.activeView = 'wallet';
   $('dossierView')?.classList.add('hidden');
   $('walletView')?.classList.remove('hidden');
+  $('mastheadActions')?.classList.add('hidden');
   renderFlagshipRail();
 }
 
@@ -226,13 +227,17 @@ function beginLookup(label) {
   state.lastPublishedUrl = null;
   setActivePresetPin(null);
   if ($('plotWalletInput')) $('plotWalletInput').value = '';
+  $('plotWalletForm')?.classList.add('hidden');
+  $('btnRevealWalletInput')?.classList.remove('is-active');
+  $('btnRevealWalletInput')?.setAttribute('aria-expanded', 'false');
   $('plotWalletResult')?.classList.add('hidden');
   $('plotWalletOpenFull')?.classList.add('hidden');
   $('plotWalletClear')?.classList.add('hidden');
+  $('canyonFloatingCallout')?.classList.add('hidden');
   $('dossierView').classList.add('hidden');
   $('dossierView').setAttribute('aria-busy', 'true');
   $('walletView').classList.add('hidden');
-  $('slotValue').textContent = 'Checking Solana';
+  $('slotValue').textContent = 'Checking Solana...';
   closeSharePopover();
   closeModal();
   closeFactCheckDrawer();
@@ -275,6 +280,9 @@ async function loadDossier(mintOrSymbol, { walletToPlot = null, detectWallet = f
     renderDossier(dossier);
     $('dossierView').setAttribute('aria-busy', 'false');
     if (walletToPlot && dossier.scoreAvailable) {
+      $('plotWalletForm')?.classList.remove('hidden');
+      $('btnRevealWalletInput')?.classList.add('is-active');
+      $('btnRevealWalletInput')?.setAttribute('aria-expanded', 'true');
       $('plotWalletInput').value = walletToPlot;
       await runPlotMyWallet(walletToPlot);
     }
@@ -385,7 +393,7 @@ function renderDossier(dossier) {
     deltaEl.textContent = `${formatSignedPct(chgNorm, 1)} 24h`;
     deltaEl.className = `mono token-delta ${chgNorm >= 0 ? 'up' : 'down'}`;
   } else {
-    deltaEl.textContent = '24h —';
+    deltaEl.textContent = '24h --';
     deltaEl.className = 'mono token-delta';
   }
 
@@ -407,11 +415,12 @@ function renderDossier(dossier) {
   const footerScope = $('footerScope');
   if (footerScope) {
     footerScope.textContent = isAnalyst
-      ? 'Live CoinGecko Analyst and Solana RPC forensics. HDS, COR, HMO, LCAS, and UWS are WhoGotPaid calculations — not official CoinGecko fields.'
-      : 'Forensic scores (HDS, COR, HMO, LCAS, UWS) are WhoGotPaid calculations — not official CoinGecko fields. Keyless local runs display clearly labeled sample dossiers.';
+      ? 'Live CoinGecko Analyst and Solana RPC forensics. HDS, COR, HMO, LCAS, and UWS are WhoGotPaid calculations, not official CoinGecko fields.'
+      : 'Forensic scores (HDS, COR, HMO, LCAS, UWS) are WhoGotPaid calculations, not official CoinGecko fields. Keyless local runs display clearly labeled sample dossiers.';
   }
 
-  for (const el of document.querySelectorAll('#dossierView .verdict-stamp-wrap, #dossierView .kpi-strip, #dossierView > :is(.canyon-section, .mirror-grid, .action-bar)')) {
+  $('mastheadActions')?.classList.toggle('hidden', !scored);
+  for (const el of document.querySelectorAll('#dossierView .verdict-stamp, #dossierView .kpi-strip, #dossierView > :is(.canyon-section, .mirror-grid)')) {
     el.classList.toggle('hidden', !scored);
   }
   renderHeadline(dossier.headline);
@@ -443,7 +452,7 @@ function renderDossier(dossier) {
   const capMeta = dossier?.paystub?.capTableMeta || null;
 
   const kpiCor = $('kpiCor');
-  kpiCor.textContent = corPct != null ? `${corPct.toFixed(1)}%` : '—';
+  kpiCor.textContent = corPct != null ? `${corPct.toFixed(1)}%` : '--';
   kpiCor.className = `kpi-value mono ${corPct >= 65 ? 'tone-crimson' : corPct <= 35 ? 'tone-forest' : ''}`;
   const kpiCorCaption = $('kpiCorCaption');
   if (kpiCorCaption) {
@@ -460,7 +469,7 @@ function renderDossier(dossier) {
   }
 
   const kpiHmo = $('kpiHmo');
-  kpiHmo.textContent = hmoPct != null ? `${hmoPct.toFixed(1)}%` : '—';
+  kpiHmo.textContent = hmoPct != null ? `${hmoPct.toFixed(1)}%` : '--';
   kpiHmo.className = `kpi-value mono ${hmoPct >= 50 ? 'tone-amber' : ''}`;
   const kpiHmoCaption = $('kpiHmoCaption');
   if (kpiHmoCaption && capMeta) {
@@ -475,7 +484,7 @@ function renderDossier(dossier) {
 
   if (flatHolders) {
     if (kpiThirdLabel) kpiThirdLabel.textContent = '30d price';
-    kpiHolder.textContent = Number.isFinite(priceReturn) ? formatSignedPct(priceReturn, 1) : '—';
+    kpiHolder.textContent = Number.isFinite(priceReturn) ? formatSignedPct(priceReturn, 1) : '--';
     kpiHolder.className = `kpi-value mono ${priceReturn <= -10 ? 'tone-crimson' : priceReturn >= 10 ? 'tone-forest' : ''}`;
     if (kpiHolderCaption) {
       kpiHolderCaption.textContent = botSharePct != null && botSharePct >= 10
@@ -484,7 +493,7 @@ function renderDossier(dossier) {
     }
   } else {
     if (kpiThirdLabel) kpiThirdLabel.textContent = 'Holder change';
-    kpiHolder.textContent = shortHistory ? '—' : formatSignedPct(holderDelta, 1);
+    kpiHolder.textContent = shortHistory ? '--' : formatSignedPct(holderDelta, 1);
     kpiHolder.className = `kpi-value mono ${holderDelta > 15 ? 'tone-amber' : holderDelta <= -0.5 ? 'tone-crimson' : ''}`;
     if (kpiHolderCaption) {
       const dirPhrase = holderDelta <= -0.5 ? 'Holders fell' : 'Holders rose';
@@ -501,7 +510,7 @@ function renderDossier(dossier) {
   }
 
   const kpiUws = $('kpiHolderUws');
-  kpiUws.textContent = uwsPct != null ? `${uwsPct.toFixed(1)}%` : '—';
+  kpiUws.textContent = uwsPct != null ? `${uwsPct.toFixed(1)}%` : '--';
   kpiUws.className = `kpi-value mono ${uwsPct >= 55 ? 'tone-amber' : ''}`;
   const kpiUwsCaption = $('kpiUwsCaption');
   if (kpiUwsCaption) {
@@ -515,13 +524,14 @@ function renderDossier(dossier) {
   // Update 1-click preset pin buttons availability
   updatePresetPinButtons(dossier);
 
-  // Signature Exhibit A — The Extraction Canyon
+  // Signature Exhibit A: The Extraction Canyon + Live Floating Forensic Callout
   renderExtractionCanyon({
     containerEl: $('canyonChartContainer'),
     readoutEl: $('canyonReadout'),
     dossier,
     walletOverlay: state.walletOverlay,
   });
+  renderFloatingCallout(dossier);
 
   const poolNoteParts = [];
   if (token.topPoolDexId) poolNoteParts.push(`Top pool: ${token.topPoolDexId}`);
@@ -574,59 +584,174 @@ function renderHeadline(headline) {
 }
 
 // ============================================================================
-// Exhibit B: Top-10 Non-Bot Realized Winners + Inline Pedigree Check
+// Floating Forensic Callout inside The Extraction Canyon (100% Live Dossier Data)
+// ============================================================================
+
+function computeCostRecoveryPct(w, fallbackHmo) {
+  const realized = Math.max(0, Number(w?.realizedUsd || 0));
+  const bought = Number(w?.boughtUsd || 0);
+  if (Number.isFinite(bought) && bought > 0) {
+    return Math.min(100, Math.round((realized / bought) * 100));
+  }
+  const liq = toPct(w?.liquidatedRatio);
+  if (liq != null) return Math.min(100, Math.round(liq));
+  const hmo = toPct(fallbackHmo);
+  return hmo != null ? Math.min(100, Math.round(hmo)) : null;
+}
+
+function renderFloatingCallout(dossier) {
+  const box = $('canyonFloatingCallout');
+  if (!box) return;
+  const winners = Array.isArray(dossier?.paystub?.topWinners)
+    ? dossier.paystub.topWinners.filter((w) => !w.isBot && Number(w.realizedUsd) > 0)
+    : [];
+  const top = winners[0] || null;
+  const metrics = dossier?.metrics || {};
+  const capMeta = dossier?.paystub?.capTableMeta || null;
+  const isSample = dossier?.dataTier === 'SNAPSHOT_VERIFIED';
+
+  if (!top) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    return;
+  }
+
+  const label = isSample ? 'Sample Top Whale #1' : `Top Whale ${top.shortWallet || shortAddr(top.wallet)}`;
+  const realizedStr = formatUsdCompact(top.realizedUsd);
+  const recPct = computeCostRecoveryPct(top, metrics.hmo);
+  const subText = recPct != null
+    ? `${realizedStr} realized · ${recPct}% cost recovered`
+    : `${realizedStr} realized`;
+
+  const corPct = toPct(metrics.cor);
+  const wBuy = Number(metrics.winnerAvgBuyUsd || 0);
+  const wSell = Number(metrics.winnerAvgSellUsd || 0);
+  const wsm = Number(metrics.wsm || 0);
+  const uwsPct = toPct(metrics.uws);
+
+  let contrastText = '';
+  let contrastCls = '';
+  if (corPct != null && corPct <= 35) {
+    contrastText = `Unharvested cohort: ${corPct.toFixed(1)}% realized${capMeta ? ` · ${capMeta.auditedDexWhales} DEX whales` : ''}`;
+  } else if (wBuy > 0 && wSell > 0) {
+    const spreadPart = wsm > 0 ? ` (${wsm.toFixed(1)}x spread)` : '';
+    contrastText = `Buy floor ${formatPriceCompact(wBuy)} vs sell ${formatPriceCompact(wSell)}${spreadPart}`;
+  } else if (uwsPct != null) {
+    contrastText = `${uwsPct.toFixed(1)}% of audited holder value below cost`;
+    contrastCls = uwsPct >= 55 ? 'is-crimson' : '';
+  }
+
+  box.innerHTML = `
+    <div class="callout-title mono">${esc(label)}</div>
+    <div class="callout-sub mono">${esc(subText)}</div>
+    ${contrastText ? `<div class="callout-contrast ${contrastCls}">${esc(contrastText)}</div>` : ''}
+  `;
+  box.classList.remove('hidden');
+}
+
+// ============================================================================
+// Audited DEX Whale Ledger (Borderless Table + Inline Pedigree Check)
 // ============================================================================
 
 function renderWinnerLedger(dossier) {
   const listEl = $('winnerList');
+  const metaEl = $('whaleLedgerMeta');
   if (!listEl) return;
+
+  const capMeta = dossier?.paystub?.capTableMeta || null;
+  if (metaEl) {
+    if (capMeta) {
+      const cexN = Number(capMeta.cexTransferVaultsExcluded || 0);
+      const botN = Number(capMeta.hftBotsExcluded || 0);
+      const parts = [`${capMeta.auditedDexWhales} audited DEX whales`];
+      if (cexN > 0) parts.push(`${cexN} CEX ${cexN === 1 ? 'vault' : 'vaults'} excluded`);
+      if (botN > 0) parts.push(`${botN} HFT ${botN === 1 ? 'bot' : 'bots'} stripped`);
+      metaEl.textContent = parts.join(' · ');
+    } else {
+      metaEl.textContent = '';
+    }
+  }
+
   const winners = Array.isArray(dossier?.paystub?.topWinners)
     ? dossier.paystub.topWinners.filter((w) => !w.isBot).slice(0, 10)
     : [];
 
   if (winners.length === 0) {
     listEl.innerHTML =
-      '<div class="empty-note">No non-bot realized winner breakdown available for this asset. Inspect Cap-Table and Solana RPC audit at right.</div>';
+      '<div class="empty-note">No non-bot realized winner breakdown available for this asset. Inspect Cap-Table and Solana RPC audit below.</div>';
     return;
   }
 
-  const maxTotal = Math.max(
-    1,
-    ...winners.map((w) => Math.max(0, Number(w.realizedUsd || 0)) + Math.max(0, Number(w.unrealizedUsd || w.remainingUsd || 0)))
-  );
-
-  listEl.innerHTML = winners
+  const isSample = dossier.dataTier === 'SNAPSHOT_VERIFIED';
+  const rowsHtml = winners
     .map((w, idx) => {
       const realized = Math.max(0, Number(w.realizedUsd || 0));
       const unrealized = Math.max(0, Number(w.unrealizedUsd || w.remainingUsd || 0));
-      const realW = Math.min(100, (realized / maxTotal) * 100);
-      const unW = Math.min(100 - realW, (unrealized / maxTotal) * 100);
+      const total = realized + unrealized;
       const liqPct = toPct(w.liquidatedRatio);
+      const recPct = computeCostRecoveryPct(w, dossier?.metrics?.hmo);
+      const remPct = liqPct != null
+        ? Math.max(0, 100 - liqPct)
+        : total > 0
+          ? (unrealized / total) * 100
+          : 0;
       const addr = w.wallet || '';
       const short = w.shortWallet || shortAddr(addr);
 
-      return `<div class="winner-row" data-wallet="${esc(addr)}">
-        <div class="winner-row-top">
-          <span class="winner-rank mono">#${idx + 1}</span>
-          <div class="winner-id">
-            ${dossier.dataTier === 'SNAPSHOT_VERIFIED' ? `<span class="winner-addr mono">Example ${idx + 1}</span>` :
-                `<a href="https://solscan.io/account/${encodeURIComponent(addr)}" target="_blank" rel="noopener noreferrer" class="winner-addr mono" title="Inspect wallet on Solscan">${esc(short)}</a>`}
+      let statusLabel = 'Holding';
+      let statusCls = 'is-teal';
+      if (remPct <= 0.5 || (liqPct != null && liqPct >= 99)) {
+        statusLabel = 'Fully Exited';
+        statusCls = 'is-muted';
+      } else if (liqPct != null ? liqPct >= 80 : remPct <= 20) {
+        statusLabel = 'Exited Top';
+        statusCls = 'is-crimson';
+      } else if (liqPct != null ? liqPct >= 50 : remPct <= 50) {
+        statusLabel = 'Harvesting';
+        statusCls = 'is-crimson';
+      }
+
+      const walletHtml = isSample
+        ? `<span class="winner-addr mono">Example ${idx + 1}</span>`
+        : `<a href="https://solscan.io/account/${encodeURIComponent(addr)}" target="_blank" rel="noopener noreferrer" class="winner-addr mono" title="Inspect wallet on Solscan">${esc(short)}</a>`;
+
+      const rowDelay = Math.min(idx, 8);
+      return `<tr class="whale-ledger-row" style="--row-i:${rowDelay}" data-wallet="${esc(addr)}">
+        <td data-col="wallet">
+          <div class="whale-wallet-cell">
+            ${walletHtml}
             ${w.label ? `<span class="winner-tag">${esc(w.label)}</span>` : ''}
           </div>
-          <div class="winner-nums mono">
-            <span class="winner-realized-amt">${esc(formatUsdCompact(realized))}</span>
-            <span class="winner-pct">${liqPct != null ? `${liqPct.toFixed(0)}% exited` : ''}</span>
-          </div>
-          <button type="button" class="btn-pedigree" data-pedigree-wallet="${esc(addr)}">${dossier.dataTier === 'SNAPSHOT_VERIFIED' ? 'Example details' : 'Pedigree'}</button>
-        </div>
-        <div class="winner-bar-track" title="Cashed out ${esc(formatUsdCompact(realized))} · Remaining ${esc(formatUsdCompact(unrealized))}">
-          <div class="winner-bar-realized" style="width:${realW.toFixed(1)}%"></div>
-          <div class="winner-bar-unrealized" style="width:${unW.toFixed(1)}%"></div>
-        </div>
-        <div class="pedigree-slot hidden" data-pedigree-slot="${esc(addr)}"></div>
-      </div>`;
+        </td>
+        <td class="num mono whale-realized" data-col="realized">${esc(formatUsdCompact(realized))}</td>
+        <td class="num mono whale-metric-muted" data-col="recovered" data-label="Cost Recovered">${recPct != null ? `${recPct}%` : '--'}</td>
+        <td class="num mono whale-metric-muted" data-col="remaining" data-label="Remaining Hold">${remPct.toFixed(1)}%</td>
+        <td class="num" data-col="status" data-label="Status"><span class="whale-status ${statusCls}">${esc(statusLabel)}</span></td>
+        <td class="num" data-col="action">
+          <button type="button" class="btn-pedigree" data-pedigree-wallet="${esc(addr)}">${isSample ? 'Details' : 'Pedigree'}</button>
+        </td>
+      </tr>
+      <tr class="pedigree-expand-row hidden" data-pedigree-row="${esc(addr)}">
+        <td colspan="6"><div class="pedigree-slot" data-pedigree-slot="${esc(addr)}"></div></td>
+      </tr>`;
     })
     .join('');
+
+  listEl.innerHTML = `<div class="whale-ledger-wrap" tabindex="0" role="region" aria-label="Audited DEX Whale Ledger">
+    <table class="whale-ledger-table">
+      <thead>
+        <tr>
+          <th>Wallet</th>
+          <th class="num">Realized Profit</th>
+          <th class="num">Cost Recovered</th>
+          <th class="num">Remaining Hold</th>
+          <th class="num">Status</th>
+          <th class="num"><span class="sr-only">Wallet Pedigree</span></th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  </div>`;
 
   listEl.querySelectorAll('[data-pedigree-wallet]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -637,16 +762,18 @@ function renderWinnerLedger(dossier) {
 }
 
 async function handlePedigreeClick(wallet, btn) {
-  const slot = document.querySelector(`[data-pedigree-slot="${CSS.escape(wallet)}"]`);
+  const escWallet = CSS.escape(wallet);
+  const row = document.querySelector(`[data-pedigree-row="${escWallet}"]`);
+  const slot = document.querySelector(`[data-pedigree-slot="${escWallet}"]`);
   if (!slot) return;
 
-  if (!slot.classList.contains('hidden') && slot.dataset.loaded === '1') {
-    slot.classList.add('hidden');
+  if (row && !row.classList.contains('hidden') && slot.dataset.loaded === '1') {
+    row.classList.add('hidden');
     return;
   }
 
-  slot.classList.remove('hidden');
-  slot.innerHTML = '<div class="pedigree-card"><span>Checking cross-token lifetime pedigree…</span></div>';
+  row?.classList.remove('hidden');
+  slot.innerHTML = '<div class="pedigree-card"><span>Checking cross-token lifetime pedigree...</span></div>';
   btn.disabled = true;
 
   try {
@@ -659,7 +786,7 @@ async function handlePedigreeClick(wallet, btn) {
     }
 
     if (ped.dataTier === 'PUBLIC_FALLBACK') {
-      slot.textContent = 'Lifetime returns are unavailable for this wallet.';
+      slot.innerHTML = '<div class="pedigree-card"><span>Lifetime returns are unavailable for this wallet.</span></div>';
       return;
     }
     const rawLabel =
@@ -681,11 +808,11 @@ async function handlePedigreeClick(wallet, btn) {
     slot.dataset.loaded = '1';
     slot.innerHTML = `<div class="pedigree-card">
       <div class="pedigree-meta-row">
-        <span class="pedigree-badge ${badgeCls}">${ped.dataTier === 'SNAPSHOT_VERIFIED' ? 'Sample — ' : ''}${esc(upper)}</span>
+        <span class="pedigree-badge ${badgeCls}">${ped.dataTier === 'SNAPSHOT_VERIFIED' ? 'Sample: ' : ''}${esc(upper)}</span>
         <span class="mono"><strong>${esc(formatUsdCompact(totalPnl))}</strong> lifetime PnL</span>
         ${tokens > 0 ? `<span class="mono pedigree-tokens">${esc(tokens)} tokens</span>` : ''}
       </div>
-      <button type="button" class="btn-pedigree" data-open-wallet="${esc(wallet)}">Paystub</button>
+      <button type="button" class="btn-secondary btn-compact" data-open-wallet="${esc(wallet)}">Paystub</button>
     </div>`;
 
     slot.querySelector('[data-open-wallet]')?.addEventListener('click', () => {
@@ -717,7 +844,7 @@ function renderCapTableStrip(dossier) {
   if (capTitleEl) {
     const auditedN = capMeta ? capMeta.auditedDexWhales : validWhales.length;
     const cexM = capMeta ? capMeta.cexTransferVaultsExcluded : 0;
-    capTitleEl.textContent = `Exhibit C — ${auditedN} DEX whales audited (${cexM} CEX vaults excluded)`;
+    capTitleEl.textContent = `Cap-table cost basis (${auditedN} DEX whales · ${cexM} CEX vaults excluded)`;
   }
 
   if (validWhales.length === 0 || nowPrice <= 0) {
@@ -779,7 +906,7 @@ function renderCapTableStrip(dossier) {
       y: padT,
       width: Math.max(0, padL + plotW - nowX),
       height: axisY - padT,
-      fill: 'rgba(147, 80, 10, 0.06)',
+      fill: 'rgba(13, 13, 12, 0.03)',
     })
   );
 
@@ -810,7 +937,7 @@ function renderCapTableStrip(dossier) {
           x: padL + plotW - 6,
           y: padT + 16,
           'text-anchor': 'end',
-          fill: '#93500A',
+          fill: '#6D6C6B',
           'fill-opacity': 1,
           'font-family': 'JetBrains Mono, ui-monospace, monospace',
           'font-size': 12,
@@ -828,7 +955,7 @@ function renderCapTableStrip(dossier) {
       y1: axisY,
       x2: padL + plotW,
       y2: axisY,
-      stroke: '#C8BFAF',
+      stroke: '#E2DFDA',
       'stroke-width': 1,
     })
   );
@@ -840,8 +967,8 @@ function renderCapTableStrip(dossier) {
       y1: padT - 4,
       x2: nowX,
       y2: axisY + 4,
-      stroke: '#141413',
-      'stroke-width': 1.8,
+      stroke: '#0D0D0C',
+      'stroke-width': 1.6,
       'stroke-dasharray': '3 2',
     })
   );
@@ -853,9 +980,9 @@ function renderCapTableStrip(dossier) {
         x: nowLabelX,
         y: padT - 10,
         'text-anchor': 'middle',
-        fill: '#141413',
+        fill: '#0D0D0C',
         'font-family': 'JetBrains Mono, ui-monospace, monospace',
-        'font-size': 12.5,
+        'font-size': 12,
         'font-weight': 700,
       },
       `NOW ${formatPriceCompact(nowPrice)}`
@@ -870,7 +997,7 @@ function renderCapTableStrip(dossier) {
         x: padL,
         y: H - 12,
         'text-anchor': 'start',
-        fill: '#5C5852',
+        fill: '#6D6C6B',
         'font-family': 'JetBrains Mono, ui-monospace, monospace',
         'font-size': 12,
       },
@@ -884,7 +1011,7 @@ function renderCapTableStrip(dossier) {
         x: padL + plotW,
         y: H - 12,
         'text-anchor': 'end',
-        fill: '#5C5852',
+        fill: '#6D6C6B',
         'font-family': 'JetBrains Mono, ui-monospace, monospace',
         'font-size': 12,
       },
@@ -901,7 +1028,7 @@ function renderCapTableStrip(dossier) {
     const weight = Math.sqrt(Math.max(0, Number(h.valueUsd || 0)) / maxVal);
     const r = 4 + weight * 4.5;
     const isUnderwater = Boolean(h.underwater ?? Number(h.avgBuyUsd) > nowPrice);
-    const fill = isUnderwater ? '#93500A' : '#C42B2B';
+    const fill = isUnderwater ? '#6D6C6B' : '#C42B2B';
 
     const circle = sEl('circle', {
       cx: cx.toFixed(1),
@@ -1073,7 +1200,7 @@ function renderFactCheckDrawer(dossier) {
             (ex) => `<tr>
             <td class="mono" data-label="Account">${dossier.dataTier === 'SNAPSHOT_VERIFIED' ? 'Sample' : `<a href="https://solscan.io/account/${encodeURIComponent(ex.wallet)}" target="_blank" rel="noopener noreferrer">${esc(ex.shortWallet || shortAddr(ex.wallet))}</a>`}</td>
             <td class="mono" data-label="Reason">${esc(ex.reason)}</td>
-            <td data-label="Program">${esc(ex.programName || '—')}</td>
+            <td data-label="Program">${esc(ex.programName || '--')}</td>
           </tr>`
           )
           .join('')}
@@ -1087,10 +1214,10 @@ function renderFactCheckDrawer(dossier) {
 
   const tel = dossier?.telemetry || {};
   digestCard.innerHTML = `
-    <div><strong>Report SHA-256:</strong> ${esc(dossier.digestSha256 || '—')}</div>
-    <div><strong>Data:</strong> ${dossier.dataTier === 'SNAPSHOT_VERIFIED' ? 'Sample dossier (keyless local)' : esc(dossier.dataTier || '—')} | <strong>Subrequests:</strong> ${esc(tel.subrequests ?? '—')}</div>
-    <div><strong>Fetched UTC:</strong> ${esc(dossier.fetchedAtUtc || '—')}</div>
-    <div class="digest-actions"><button type="button" class="btn-pedigree" id="btnCopySha">Copy SHA-256</button></div>
+    <div><strong>Report SHA-256:</strong> ${esc(dossier.digestSha256 || '--')}</div>
+    <div><strong>Data:</strong> ${dossier.dataTier === 'SNAPSHOT_VERIFIED' ? 'Sample dossier (keyless local)' : esc(dossier.dataTier || '--')} | <strong>Subrequests:</strong> ${esc(tel.subrequests ?? '--')}</div>
+    <div><strong>Fetched UTC:</strong> ${esc(dossier.fetchedAtUtc || '--')}</div>
+    <div class="digest-actions"><button type="button" class="btn-secondary btn-compact" id="btnCopySha">Copy SHA-256</button></div>
   `;
   $('btnCopySha')?.addEventListener('click', () => {
     if (dossier.digestSha256) copyText(dossier.digestSha256, 'Copied report SHA-256 digest');
@@ -1193,7 +1320,7 @@ async function handleExportPngModal() {
     });
     $('modalCopyPng')?.addEventListener('click', async () => {
       const ok = await copyPngToClipboard(card.blob);
-      showToast(ok ? 'Card copied to clipboard!' : 'Clipboard PNG unsupported in this browser — use Download PNG.');
+      showToast(ok ? 'Card copied to clipboard!' : 'Clipboard PNG unsupported in this browser. Use Download PNG.');
     });
     $('modalShareX')?.addEventListener('click', () => shareToXWithCard(card.blob));
   } catch (err) {
@@ -1230,7 +1357,7 @@ async function shareToXWithCard(preRenderedBlob = null) {
   if (state.currentDossier !== dossier) return;
   const intent = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}&url=${encodeURIComponent(shareUrl)}`;
 
-  showToast(copied ? 'Card copied! Paste (Ctrl+V) in X' : 'Opening X composer — download PNG to attach card');
+  showToast(copied ? 'Card copied! Paste (Ctrl+V) in X' : 'Opening X composer. Download PNG to attach card');
   window.open(intent, '_blank', 'noopener,noreferrer');
 }
 
@@ -1402,7 +1529,7 @@ async function triggerWalletBlinkSign(mode, note) {
       statusEl.textContent = `${actionData.message}\nPrepared ${txBytes.length}-byte unsigned Legacy SPL Memo transaction. Open on dial.to to submit via any Blink-compatible wallet.`;
     }
   } catch (err) {
-    statusEl.textContent = `Wallet signing note: ${err?.message || 'Cancelled or unsupported provider method — use dial.to preview link above.'}`;
+    statusEl.textContent = `Wallet signing note: ${err?.message || 'Cancelled or unsupported provider method. Use the dial.to preview link above.'}`;
   }
 }
 
@@ -1426,7 +1553,7 @@ function openEmbedModal() {
         <img src="/api/widget/${encodeURIComponent(mint)}.svg" alt="SVG report preview" />
       </div>
       <div class="modal-field">
-        <label>SVG badge (&lt;img&gt; — Substack, GitHub, Blogs)</label>
+        <label>SVG badge (&lt;img&gt;: Substack, GitHub, Blogs)</label>
         <div class="code-block">${esc(imgSnippet)}</div>
         <div class="modal-actions"><button type="button" class="btn-primary" id="btnCopyImgEmbed">Copy &lt;img&gt; Snippet</button></div>
       </div>
@@ -1479,7 +1606,7 @@ function resolvePresetCandidate(dossier, kind) {
       avgSellUsd: Number(pick.avgSellUsd || 0),
       realizedUsd: Number(pick.realizedUsd || 0),
       unrealizedUsd: Number(pick.unrealizedUsd || 0),
-      bandShortName: 'AVG COST',
+      bandShortName: 'WHALE AVG COST',
     };
   }
 
@@ -1502,7 +1629,7 @@ function resolvePresetCandidate(dossier, kind) {
     avgSellUsd: 0,
     realizedUsd: Number(pick.realizedUsd || 0),
     unrealizedUsd: Number(pick.unrealizedUsd || 0),
-    bandShortName: 'AVG COST',
+    bandShortName: 'HOLDER AVG COST',
   };
 }
 
@@ -1560,6 +1687,7 @@ function pinPresetWallet(kind) {
   state.walletOverlay = {
     wallet: cand.wallet,
     avgBuyUsd: cand.avgBuyUsd,
+    avgSellUsd: kind === 'whale' && cand.avgSellUsd > 0 ? cand.avgSellUsd : 0,
     firstBuyDate: null,
     realizedUsd: cand.realizedUsd,
     unrealizedUsd: cand.unrealizedUsd,
@@ -1569,7 +1697,7 @@ function pinPresetWallet(kind) {
   const resEl = $('plotWalletResult');
   if (resEl) {
     resEl.classList.remove('hidden');
-    resEl.innerHTML = `<span>${esc(prefix)} <strong class="mono">${esc(cand.shortWallet)}</strong> avg cost <strong class="mono">${esc(formatPriceCompact(cand.avgBuyUsd))}</strong> — ${esc(diffSummary)}. ${extra}</span>`;
+    resEl.innerHTML = `<span>${esc(prefix)} <strong class="mono">${esc(cand.shortWallet)}</strong> avg cost <strong class="mono">${esc(formatPriceCompact(cand.avgBuyUsd))}</strong> (${esc(diffSummary)}). ${extra}</span>`;
   }
 
   renderExtractionCanyon({
@@ -1809,6 +1937,17 @@ function bindEvents() {
   // 1-click preset pins inside Exhibit A
   $('btnPinWhale')?.addEventListener('click', () => pinPresetWallet('whale'));
   $('btnPinRetail')?.addEventListener('click', () => pinPresetWallet('retail'));
+
+  $('btnRevealWalletInput')?.addEventListener('click', () => {
+    const form = $('plotWalletForm');
+    const btn = $('btnRevealWalletInput');
+    if (!form || !btn) return;
+    const willShow = form.classList.contains('hidden');
+    form.classList.toggle('hidden', !willShow);
+    btn.classList.toggle('is-active', willShow);
+    btn.setAttribute('aria-expanded', String(willShow));
+    if (willShow) $('plotWalletInput')?.focus();
+  });
 
   $('plotWalletForm')?.addEventListener('submit', (e) => {
     e.preventDefault();

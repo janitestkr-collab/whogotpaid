@@ -1,11 +1,12 @@
 /**
  * WhoGotPaid — Exhibit A: "The Extraction Canyon"
- * Responsive SVG (viewBox="0 0 920 340") combining:
+ * Editorial forensic broadsheet SVG combining:
+ * - Dynamic Peak Extraction Zone vertical dashed crimson veil
  * - Translucent retail holder count wave (right Y-axis)
- * - Continuous price curve with dashed pre-migration inactive-pool segments (left Y-axis)
- * - 3 forensic horizontal reference bands with collision-resolved right-aligned pills
- * - PumpSwap / Meteora liquidity event pins & verified-date or horizontal avg-cost overlay
- * - 450ms Ink-Draw reveal + 200ms synchronized inline crosshair readout
+ * - Stark #0D0D0C continuous price curve with dashed pre-migration inactive-pool segments
+ * - Quiet hairline forensic reference levels (sell ceiling, top-40 cost, buy floor)
+ * - Verified-date vertical entry pin or horizontal average-cost line (zero fabricated dates)
+ * - 420ms Ink-Draw reveal, zone veil reveal, pin spring settle & synchronized crosshair readout
  */
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -37,6 +38,7 @@ export function formatAxisPrice(v, maxDomain) {
   if (!Number.isFinite(n) || n <= 0) return '$0';
   const ref = Number.isFinite(maxDomain) && maxDomain > 0 ? maxDomain : n;
   if (ref >= 1000) return `$${Math.round(n).toLocaleString('en-US')}`;
+  if (ref >= 10) return `$${Math.round(n)}`;
   if (ref >= 0.5) return `$${n.toFixed(2)}`;
   if (ref >= 0.05) return `$${n.toFixed(3)}`;
   if (ref >= 0.005) return `$${n.toFixed(4)}`;
@@ -47,12 +49,21 @@ export function formatAxisPrice(v, maxDomain) {
 
 export function formatCountCompact(v) {
   const n = Number(v);
-  if (!Number.isFinite(n)) return '—';
+  if (!Number.isFinite(n)) return '--';
   const abs = Math.abs(n);
   if (abs >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
   if (abs >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
   if (abs >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
   return Math.round(n).toLocaleString('en-US');
+}
+
+function formatUsdCompactShort(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  if (n >= 1e9) return `$${(n / 1e9).toFixed(1)}B`;
+  if (n >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `$${(n / 1e3).toFixed(0)}K`;
+  return `$${n.toFixed(0)}`;
 }
 
 function formatShortDate(dateStr) {
@@ -125,9 +136,9 @@ export function resolveWalletOverlayPlot(walletOverlay, points = []) {
 }
 
 /**
- * Resolves vertical overlap among right-side band label pills.
+ * Resolves vertical overlap among right-side reference labels.
  */
-function resolveLabelCollisions(items, minY, maxY, minGap = 24) {
+function resolveLabelCollisions(items, minY, maxY, minGap = 20) {
   const sorted = [...items].sort((a, b) => a.rawY - b.rawY);
   sorted.forEach((it) => {
     it.labelY = Math.max(minY, Math.min(maxY, it.rawY));
@@ -144,7 +155,6 @@ function resolveLabelCollisions(items, minY, maxY, minGap = 24) {
     }
     for (let i = 0; i < sorted.length; i++) {
       if (sorted[i].labelY < minY) {
-        const shift = minY - sorted[i].labelY;
         sorted[i].labelY = minY;
         for (let j = i + 1; j < sorted.length; j++) {
           sorted[j].labelY = Math.max(sorted[j].labelY, sorted[j - 1].labelY + minGap);
@@ -164,6 +174,59 @@ function resolveLabelCollisions(items, minY, maxY, minGap = 24) {
 }
 
 /**
+ * Computes the dynamic Peak Extraction Zone index span from live price series & metrics.
+ */
+function computeExtractionZone(points, metrics, winnerSell) {
+  if (!Array.isArray(points) || points.length < 4) return null;
+  const cor = Number(metrics?.cor ?? 0);
+  const realizedUsd = Number(metrics?.top20RealizedUsd ?? 0);
+  if (cor < 0.45 && realizedUsd <= 0) return null;
+
+  let peakIdx = 0;
+  let peakVal = -Infinity;
+  let minVal = Infinity;
+  for (let i = 0; i < points.length; i++) {
+    const v = points[i].priceUsd;
+    if (v > peakVal) {
+      peakVal = v;
+      peakIdx = i;
+    }
+    if (v < minVal) minVal = v;
+  }
+  const span = Math.max(1e-12, peakVal - minVal);
+  const threshold = winnerSell > 0 && winnerSell >= minVal && winnerSell <= peakVal
+    ? Math.min(peakVal * 0.85, Math.max(minVal + span * 0.35, winnerSell * 0.82))
+    : minVal + span * 0.48;
+
+  let startIdx = peakIdx;
+  let endIdx = peakIdx;
+  while (startIdx > 0 && points[startIdx - 1].priceUsd >= threshold) startIdx--;
+  while (endIdx < points.length - 1 && points[endIdx + 1].priceUsd >= threshold) endIdx++;
+
+  const n = points.length - 1;
+  const minSpan = Math.max(1, Math.round(n * 0.18));
+  const maxSpan = Math.max(minSpan + 1, Math.round(n * 0.38));
+
+  while (endIdx - startIdx < minSpan) {
+    if (endIdx < n) endIdx++;
+    if (endIdx - startIdx < minSpan && startIdx > 0) startIdx--;
+    if (startIdx === 0 && endIdx === n) break;
+  }
+  if (endIdx - startIdx > maxSpan) {
+    const half = Math.floor(maxSpan / 2);
+    startIdx = Math.max(0, Math.min(n - maxSpan, peakIdx - half));
+    endIdx = Math.min(n, startIdx + maxSpan);
+  }
+
+  return {
+    startIdx,
+    endIdx,
+    realizedUsd,
+    cor,
+  };
+}
+
+/**
  * Renders the Extraction Canyon SVG into containerEl and wires synchronized crosshair readout.
  */
 export function renderExtractionCanyon({
@@ -175,9 +238,9 @@ export function renderExtractionCanyon({
   if (!containerEl) return;
   containerEl.innerHTML = '';
 
-  const W = 920;
-  const padL = 82;
-  const padR = 224; // Dedicated non-overlapping band-pill + right axis gutter
+  const W = 1040;
+  const padL = 70;
+  const padR = 200;
   const plotW = W - padL - padR;
 
   const rawPoints = Array.isArray(dossier?.series?.canyon) ? dossier.series.canyon : [];
@@ -203,7 +266,7 @@ export function renderExtractionCanyon({
       );
     } else {
       containerEl.innerHTML =
-        '<div style="padding:48px 16px;text-align:center;color:#5C5852;font-size:0.875rem;">No historical OHLCV series available for this token yet.</div>';
+        '<div style="padding:48px 16px;text-align:center;color:#6D6C6B;font-size:0.875rem;">No historical OHLCV series available for this token yet.</div>';
       return;
     }
   } else if (points.length === 1) {
@@ -215,14 +278,14 @@ export function renderExtractionCanyon({
   const winnerBuy = Number(bandsRaw.winnerAvgBuyUsd ?? dossier?.metrics?.winnerAvgBuyUsd ?? 0);
   const top40Cost = Number(bandsRaw.top40AvgCostUsd ?? dossier?.metrics?.top40AvgCostUsd ?? 0);
   const walletAvgBuy = Number(walletOverlay?.avgBuyUsd || 0);
+  const walletAvgSell = Number(walletOverlay?.avgSellUsd || 0);
   const walletPlot = resolveWalletOverlayPlot(walletOverlay, points);
 
-  // Price domain includes price curve + meaningful nearby forensic bands
   const priceVals = points.map((p) => p.priceUsd);
   const curveMin = Math.min(...priceVals);
   const curveMax = Math.max(...priceVals);
   const domainCandidates = [...priceVals];
-  for (const b of [winnerSell, winnerBuy, top40Cost, walletAvgBuy]) {
+  for (const b of [winnerSell, winnerBuy, top40Cost, walletAvgBuy, walletAvgSell]) {
     if (Number.isFinite(b) && b > 0 && b <= curveMax * 3.5 && b >= curveMin * 0.1) {
       domainCandidates.push(b);
     }
@@ -233,8 +296,8 @@ export function renderExtractionCanyon({
     minP = minP * 0.85;
     maxP = maxP * 1.15;
   } else {
-    const pad = (maxP - minP) * 0.08;
-    minP = Math.max(0, minP - pad);
+    const pad = (maxP - minP) * 0.12;
+    minP = Math.max(0, minP - pad * 0.6);
     maxP = maxP + pad;
   }
 
@@ -243,37 +306,34 @@ export function renderExtractionCanyon({
   if (winnerSell > 0) {
     allBandDefs.push({
       key: 'sell',
-      shortName: 'SELL CEIL',
-      label: `SELL CEIL ${formatPriceCompact(winnerSell)}`,
+      shortName: 'SELL',
+      label: `SELL ${formatPriceCompact(winnerSell)}`,
       value: winnerSell,
       color: '#C42B2B',
-      bg: '#FCEAEA',
-      border: '#E8B3B3',
-      dash: null,
+      dash: '4 4',
+      opacity: 0.45,
     });
   }
   if (top40Cost > 0) {
     allBandDefs.push({
       key: 'cost',
-      shortName: 'TOP-40 COST',
-      label: `TOP-40 COST ${formatPriceCompact(top40Cost)}`,
+      shortName: 'COST',
+      label: `COST ${formatPriceCompact(top40Cost)}`,
       value: top40Cost,
-      color: '#93500A',
-      bg: '#FDF3E7',
-      border: '#E9CFA8',
-      dash: '6 4',
+      color: '#6D6C6B',
+      dash: '3 4',
+      opacity: 0.42,
     });
   }
   if (winnerBuy > 0) {
     allBandDefs.push({
       key: 'buy',
-      shortName: 'BUY FLOOR',
-      label: `BUY FLOOR ${formatPriceCompact(winnerBuy)}`,
+      shortName: 'BUY',
+      label: `BUY ${formatPriceCompact(winnerBuy)}`,
       value: winnerBuy,
-      color: '#1B6E4B',
-      bg: '#E8F5EE',
-      border: '#B1DBC4',
-      dash: null,
+      color: '#0F766E',
+      dash: '4 4',
+      opacity: 0.55,
     });
   }
   if (walletPlot.active) {
@@ -282,23 +342,33 @@ export function renderExtractionCanyon({
       shortName: walletPlot.bandShortName,
       label: walletPlot.bandLabel,
       value: walletAvgBuy,
-      color: '#046193',
-      bg: '#EDF6FB',
-      border: '#B6D8EC',
-      dash: '6 3',
+      color: '#0D0D0C',
+      dash: '5 3',
+      opacity: 0.95,
     });
+    if (Number.isFinite(walletAvgSell) && walletAvgSell > 0) {
+      allBandDefs.push({
+        key: 'walletSell',
+        shortName: 'WHALE SELL',
+        label: `WHALE SELL ${formatPriceCompact(walletAvgSell)}`,
+        value: walletAvgSell,
+        color: '#C42B2B',
+        dash: '6 3',
+        opacity: 0.92,
+      });
+    }
   }
 
   const aboveBands = allBandDefs.filter((b) => b.value > maxP).sort((a, b) => b.value - a.value);
   const belowBands = allBandDefs.filter((b) => b.value < minP).sort((a, b) => a.value - b.value);
   const inScaleBands = allBandDefs.filter((b) => b.value >= minP && b.value <= maxP);
 
-  const padT = aboveBands.length > 0 ? 52 : 18;
-  const padB = belowBands.length > 0 ? 64 : 28;
-  const plotH = 196;
+  const hasOffScale = aboveBands.length > 0 || belowBands.length > 0;
+  const padT = hasOffScale ? 32 : 16;
+  const padB = 34;
+  const plotH = 232;
   const H = padT + plotH + padB;
 
-  // Holder count domain (right axis)
   const holderPts = points.filter((p) => p.holderCount !== null && p.holderCount > 0);
   const hasHolders = holderPts.length >= 2;
   let minH = 0;
@@ -330,7 +400,7 @@ export function renderExtractionCanyon({
     'aria-label': `The Extraction Canyon chart for ${dossier?.token?.symbol || 'token'}`,
   });
 
-  // Subtle horizontal grid + left price axis labels
+  // Layer 0: Subtle horizontal editorial gridlines + left price axis labels
   const gridGroup = el('g', { class: 'canyon-grid' });
   const yTicks = 4;
   for (let t = 0; t <= yTicks; t++) {
@@ -343,7 +413,7 @@ export function renderExtractionCanyon({
         y1: y,
         x2: padL + plotW,
         y2: y,
-        stroke: t === yTicks ? '#C8BFAF' : '#ECE6DC',
+        stroke: t === yTicks ? '#E2DFDA' : '#F1EEE8',
         'stroke-width': 1,
       })
     );
@@ -351,10 +421,10 @@ export function renderExtractionCanyon({
       el(
         'text',
         {
-          x: padL - 8,
+          x: padL - 12,
           y: y + 4,
           'text-anchor': 'end',
-          fill: '#5C5852',
+          fill: '#6D6C6B',
           'font-family': 'JetBrains Mono, ui-monospace, monospace',
           'font-size': 12,
         },
@@ -369,23 +439,13 @@ export function renderExtractionCanyon({
     const pIdx = Math.round((i * (points.length - 1)) / Math.max(1, xTickCount - 1));
     const x = xAt(pIdx);
     gridGroup.appendChild(
-      el('line', {
-        x1: x,
-        y1: padT + plotH,
-        x2: x,
-        y2: padT + plotH + 4,
-        stroke: '#C8BFAF',
-        'stroke-width': 1,
-      })
-    );
-    gridGroup.appendChild(
       el(
         'text',
         {
           x,
           y: padT + plotH + 22,
           'text-anchor': i === 0 ? 'start' : i === xTickCount - 1 ? 'end' : 'middle',
-          fill: '#5C5852',
+          fill: '#6D6C6B',
           'font-family': 'JetBrains Mono, ui-monospace, monospace',
           'font-size': 12,
         },
@@ -396,7 +456,6 @@ export function renderExtractionCanyon({
   svg.appendChild(gridGroup);
 
   // Layer 1: Background Translucent Retail Holder Wave
-  let holderBadgeText = 'Daily holder wave: Analyst tier';
   if (hasHolders) {
     let areaD = '';
     let strokeD = '';
@@ -418,216 +477,120 @@ export function renderExtractionCanyon({
     });
     if (firstX !== null && lastX !== null) {
       areaD += ` L ${lastX.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
-      svg.appendChild(el('path', { d: areaD, fill: 'rgba(100, 116, 139, 0.14)' }));
+      svg.appendChild(el('path', { d: areaD, fill: 'rgba(13, 13, 12, 0.045)' }));
       svg.appendChild(
         el('path', {
           d: strokeD,
           fill: 'none',
-          stroke: '#7A8A9E',
-          'stroke-width': 1.25,
+          stroke: '#B5B0A6',
+          'stroke-width': 1,
         })
       );
-      holderBadgeText = `Holders peak: ${formatCountCompact(maxH / 1.06)}`;
     }
   }
 
-  // Layer 2: Horizontal Forensic Reference Bands (In-Scale Lines + Explicit Off-Scale Callout Strip)
+  // Layer 2: Dynamic Peak Extraction Zone Shading (Vertical Dashed Crimson Veil)
+  const zone = computeExtractionZone(points, dossier?.metrics, winnerSell);
+  let peakLabelBox = null;
+  if (zone) {
+    const zx1 = xAt(zone.startIdx);
+    const zx2 = xAt(zone.endIdx);
+    const zw = Math.max(4, zx2 - zx1);
+    const zoneG = el('g', { class: 'canyon-zone-veil' });
+
+    zoneG.appendChild(
+      el('rect', {
+        x: zx1.toFixed(1),
+        y: padT,
+        width: zw.toFixed(1),
+        height: plotH,
+        fill: 'rgba(196, 43, 43, 0.08)',
+      })
+    );
+    zoneG.appendChild(
+      el('line', {
+        x1: zx1.toFixed(1),
+        y1: padT,
+        x2: zx1.toFixed(1),
+        y2: padT + plotH,
+        stroke: '#C42B2B',
+        'stroke-width': 1.5,
+        'stroke-dasharray': '4 4',
+        opacity: 0.58,
+      })
+    );
+    zoneG.appendChild(
+      el('line', {
+        x1: zx2.toFixed(1),
+        y1: padT,
+        x2: zx2.toFixed(1),
+        y2: padT + plotH,
+        stroke: '#C42B2B',
+        'stroke-width': 1.5,
+        'stroke-dasharray': '4 4',
+        opacity: 0.58,
+      })
+    );
+
+    const fullZoneText = 'ESTIMATED PEAK PRICE WINDOW';
+    const medZoneText = 'ESTIMATED PEAK WINDOW';
+    const shortZoneText = 'EST. PEAK WINDOW';
+    const labelText = zw >= 300 ? fullZoneText : zw >= 210 ? medZoneText : shortZoneText;
+    const labelX = Math.max(padL + 115, Math.min(padL + plotW - 115, zx1 + zw / 2));
+    const estHalfW = Math.ceil(labelText.length * 4.4) + 10;
+    peakLabelBox = { x1: labelX - estHalfW, x2: labelX + estHalfW, y1: padT + 2, y2: padT + 28 };
+
+    zoneG.appendChild(
+      el(
+        'text',
+        {
+          x: labelX.toFixed(1),
+          y: padT + 18,
+          'text-anchor': 'middle',
+          fill: '#C42B2B',
+          'font-family': 'Plus Jakarta Sans, system-ui, sans-serif',
+          'font-size': 12,
+          'font-weight': 700,
+          'letter-spacing': '0.03em',
+        },
+        labelText
+      )
+    );
+    svg.appendChild(zoneG);
+  }
+
+  // Layer 3: Quiet Hairline Reference Levels + Clean Off-Scale Notice
   const bandsGroup = el('g', { class: 'canyon-bands' });
 
-  // 2A. Explicit Top Off-Scale Callout Strip (never silently stack clamped bands at ceiling)
-  if (aboveBands.length > 0) {
-    const stripX = padL;
-    const stripY = 8;
-    const stripH = 34;
-    const stripW = W - padL - 12;
-
-    bandsGroup.appendChild(
-      el('rect', {
-        x: stripX,
-        y: stripY,
-        width: stripW,
-        height: stripH,
-        rx: 4,
-        fill: '#F7F2E8',
-        stroke: '#DDD6C9',
-        'stroke-width': 1,
-      })
-    );
+  if (hasOffScale) {
+    const offItems = [
+      ...aboveBands.map((b) => {
+        const mult = spotPrice > 0 ? b.value / spotPrice : 0;
+        const multTxt = mult >= 1.5 ? ` (${mult >= 10 ? Math.round(mult) : mult.toFixed(1)}x)` : '';
+        return `↑ ${b.label}${multTxt}`;
+      }),
+      ...belowBands.map((b) => `↓ ${b.label}`),
+    ];
     bandsGroup.appendChild(
       el(
         'text',
         {
-          x: stripX + 10,
-          y: stripY + 21,
-          fill: '#5C5852',
+          x: padL,
+          y: 16,
+          fill: '#6D6C6B',
           'font-family': 'JetBrains Mono, ui-monospace, monospace',
           'font-size': 12,
-          'font-weight': 700,
+          'font-weight': 600,
         },
-        '↑ OFF-SCALE'
+        `Off-scale: ${offItems.join('  ·  ')}`
       )
     );
-
-    const formatAboveText = (b, compact = false) => {
-      const mult = spotPrice > 0 ? b.value / spotPrice : 0;
-      const multPart =
-        mult >= 1.5
-          ? ` (${mult >= 10 ? Math.round(mult) : mult.toFixed(1)}×${compact ? '' : ' spot'})`
-          : '';
-      return `↑ ${b.shortName} ${formatPriceCompact(b.value)}${multPart}`;
-    };
-
-    const startPillX = stripX + 106;
-    const availW = stripX + stripW - startPillX - 8;
-    const fullTexts = aboveBands.map((b) => formatAboveText(b, false));
-    const estFullTotal =
-      fullTexts.reduce((acc, t) => acc + t.length * 7.3 + 18, 0) + Math.max(0, aboveBands.length - 1) * 8;
-    const useCompact = estFullTotal > availW;
-
-    let curX = startPillX;
-    const pillCenters = [];
-    aboveBands.forEach((b) => {
-      const txt = formatAboveText(b, useCompact);
-      const pw = Math.min(availW, Math.round(txt.length * 7.3 + 18));
-      const pG = el('g', { class: 'canyon-callout' });
-      pG.appendChild(
-        el('rect', {
-          x: curX,
-          y: stripY + 5,
-          width: pw,
-          height: 24,
-          rx: 3,
-          fill: b.bg,
-          stroke: b.border,
-          'stroke-width': 1,
-        })
-      );
-      pG.appendChild(
-        el(
-          'text',
-          {
-            x: curX + 9,
-            y: stripY + 21,
-            fill: b.color,
-            'font-family': 'JetBrains Mono, ui-monospace, monospace',
-            'font-size': 12,
-            'font-weight': 700,
-          },
-          txt
-        )
-      );
-      bandsGroup.appendChild(pG);
-      pillCenters.push({ cx: curX + pw / 2, color: b.color });
-      curX += pw + 8;
-    });
-
-    // Dashed ceiling break line + upward ceiling ticks linking plot ceiling to off-scale strip
-    bandsGroup.appendChild(
-      el('line', {
-        x1: padL,
-        y1: padT,
-        x2: padL + plotW,
-        y2: padT,
-        stroke: '#93500A',
-        'stroke-width': 1.25,
-        'stroke-dasharray': '5 4',
-        opacity: 0.85,
-      })
-    );
-    pillCenters.forEach((pc, idx) => {
-      const tickX = Math.min(padL + plotW - 14 - idx * 18, Math.max(padL + 16, pc.cx));
-      bandsGroup.appendChild(
-        el('line', {
-          x1: tickX,
-          y1: padT,
-          x2: tickX,
-          y2: stripY + stripH + 6,
-          stroke: pc.color,
-          'stroke-width': 1.25,
-          'stroke-dasharray': '2 2',
-          opacity: 0.8,
-        })
-      );
-      bandsGroup.appendChild(
-        el('path', {
-          d: `M ${tickX} ${stripY + stripH + 2} L ${tickX - 4} ${stripY + stripH + 9} L ${tickX + 4} ${stripY + stripH + 9} Z`,
-          fill: pc.color,
-        })
-      );
-    });
   }
 
-  // 2B. Explicit Bottom Off-Scale Strip (if any band sits below minP)
-  if (belowBands.length > 0) {
-    const stripX = padL;
-    const stripY = padT + plotH + 34;
-    const stripH = 30;
-    const stripW = W - padL - 12;
-    bandsGroup.appendChild(
-      el('rect', {
-        x: stripX,
-        y: stripY,
-        width: stripW,
-        height: stripH,
-        rx: 4,
-        fill: '#F7F2E8',
-        stroke: '#DDD6C9',
-        'stroke-width': 1,
-      })
-    );
-    bandsGroup.appendChild(
-      el(
-        'text',
-        {
-          x: stripX + 10,
-          y: stripY + 19,
-          fill: '#5C5852',
-          'font-family': 'JetBrains Mono, ui-monospace, monospace',
-          'font-size': 12,
-          'font-weight': 700,
-        },
-        '↓ BELOW SCALE'
-      )
-    );
-    let curX = stripX + 124;
-    belowBands.forEach((b) => {
-      const txt = `↓ ${b.shortName} ${formatPriceCompact(b.value)}`;
-      const pw = Math.round(txt.length * 7.3 + 18);
-      bandsGroup.appendChild(
-        el('rect', {
-          x: curX,
-          y: stripY + 4,
-          width: pw,
-          height: 22,
-          rx: 3,
-          fill: b.bg,
-          stroke: b.border,
-          'stroke-width': 1,
-        })
-      );
-      bandsGroup.appendChild(
-        el(
-          'text',
-          {
-            x: curX + 9,
-            y: stripY + 19,
-            fill: b.color,
-            'font-family': 'JetBrains Mono, ui-monospace, monospace',
-            'font-size': 12,
-            'font-weight': 700,
-          },
-          txt
-        )
-      );
-      curX += pw + 8;
-    });
-  }
-
-  // 2C. In-Scale Horizontal Reference Bands + Right-Aligned Non-Overlapping Pills
   inScaleBands.forEach((b) => {
     b.rawY = yPrice(b.value);
   });
-  const resolvedBands = resolveLabelCollisions(inScaleBands, padT + 14, padT + plotH - 14, 28);
+  const resolvedBands = resolveLabelCollisions(inScaleBands, padT + 12, padT + plotH - 12, 20);
 
   for (const b of resolvedBands) {
     bandsGroup.appendChild(
@@ -637,99 +600,44 @@ export function renderExtractionCanyon({
         x2: padL + plotW,
         y2: b.rawY,
         stroke: b.color,
-        'stroke-width': b.key === 'wallet' ? 2.25 : 1.5,
+        'stroke-width': b.key === 'wallet' || b.key === 'walletSell' ? 1.8 : 1.15,
         'stroke-dasharray': b.dash || '',
-        opacity: b.key === 'wallet' ? 0.96 : 0.9,
+        opacity: b.opacity,
         ...(b.key === 'wallet' ? { 'data-overlay-mode': walletPlot.mode } : {}),
       })
     );
 
-    // Connector from band end to right-gutter pill
-    const pillX = padL + plotW + 14;
+    // Subtle right-edge inline text tick (zero pastel pill boxes)
+    const tickX = padL + plotW + 6;
     bandsGroup.appendChild(
-      el('path', {
-        d: `M ${(padL + plotW).toFixed(1)} ${b.rawY.toFixed(1)} L ${(padL + plotW + 7).toFixed(1)} ${b.rawY.toFixed(1)} L ${pillX.toFixed(1)} ${b.labelY.toFixed(1)}`,
-        fill: 'none',
+      el('line', {
+        x1: padL + plotW,
+        y1: b.rawY,
+        x2: tickX + 4,
+        y2: b.labelY,
         stroke: b.color,
         'stroke-width': 1,
-        opacity: 0.7,
+        opacity: b.key === 'wallet' || b.key === 'walletSell' ? 0.9 : 0.45,
       })
     );
-
-    const pillW = padR - 20;
-    const pillH = 24;
-    const pillG = el('g', { class: 'canyon-callout' });
-    pillG.appendChild(
-      el('rect', {
-        x: pillX,
-        y: b.labelY - pillH / 2,
-        width: pillW,
-        height: pillH,
-        rx: 3,
-        fill: b.bg,
-        stroke: b.border,
-        'stroke-width': 1,
-      })
-    );
-    pillG.appendChild(
+    bandsGroup.appendChild(
       el(
         'text',
         {
-          x: pillX + 8,
+          x: tickX + 8,
           y: b.labelY + 4,
           fill: b.color,
           'font-family': 'JetBrains Mono, ui-monospace, monospace',
           'font-size': 12,
-          'font-weight': 700,
+          'font-weight': b.key === 'wallet' || b.key === 'walletSell' ? 700 : 600,
         },
         b.label
       )
     );
-    bandsGroup.appendChild(pillG);
   }
   svg.appendChild(bandsGroup);
 
-  // Clean paper-backed Holder peak tag positioned clear of in-scale band lines
-  {
-    let badgeY = padT + 6;
-    const tooClose = resolvedBands.some((b) => Math.abs(b.rawY - (badgeY + 10)) < 16);
-    if (tooClose) {
-      const topBand = resolvedBands.reduce((minB, b) => (b.rawY < minB.rawY ? b : minB), resolvedBands[0]);
-      badgeY = Math.min(padT + plotH - 26, Math.max(padT + 6, topBand.rawY + 8));
-    }
-    const bw = Math.round(holderBadgeText.length * 7.3 + 14);
-    const bx = padL + plotW - bw - 4;
-    const hbG = el('g', { class: 'canyon-holder-badge' });
-    hbG.appendChild(
-      el('rect', {
-        x: bx,
-        y: badgeY,
-        width: bw,
-        height: 20,
-        rx: 3,
-        fill: '#FDFBF7',
-        'fill-opacity': 0.94,
-        stroke: '#DDD6C9',
-        'stroke-width': 0.8,
-      })
-    );
-    hbG.appendChild(
-      el(
-        'text',
-        {
-          x: bx + 7,
-          y: badgeY + 14,
-          fill: '#5C5852',
-          'font-family': 'JetBrains Mono, ui-monospace, monospace',
-          'font-size': 12,
-        },
-        holderBadgeText
-      )
-    );
-    svg.appendChild(hbG);
-  }
-
-  // Layer 3: Foreground Continuous Price Curve (split into solid vs dashed inactive-pool segments)
+  // Layer 4: Stark #0D0D0C Continuous Price Curve (solid vs dashed inactive-pool)
   const segments = [];
   let curSeg = { inactive: points[0].isInactivePool, pts: [[xAt(0), yPrice(points[0].priceUsd)]] };
   for (let i = 1; i < points.length; i++) {
@@ -754,8 +662,8 @@ export function renderExtractionCanyon({
     const pathEl = el('path', {
       d,
       fill: 'none',
-      stroke: seg.inactive ? '#555555' : '#000000',
-      'stroke-width': seg.inactive ? 2 : 2.5,
+      stroke: seg.inactive ? '#6D6C6B' : '#0D0D0C',
+      'stroke-width': seg.inactive ? 1.75 : 2.1,
       'stroke-linejoin': 'round',
       'stroke-linecap': 'round',
       'stroke-dasharray': seg.inactive ? '5 4' : '',
@@ -764,21 +672,20 @@ export function renderExtractionCanyon({
     priceGroup.appendChild(pathEl);
   }
 
-  // Last price terminal dot
   const lastPt = points[points.length - 1];
   priceGroup.appendChild(
     el('circle', {
       cx: xAt(points.length - 1),
       cy: yPrice(lastPt.priceUsd),
-      r: 3.8,
-      fill: '#000000',
+      r: 3.5,
+      fill: '#0D0D0C',
       stroke: '#FFFFFF',
       'stroke-width': 1.5,
     })
   );
   svg.appendChild(priceGroup);
 
-  // Layer 4: PumpSwap / Meteora Liquidity Event Pins
+  // Layer 5: PumpSwap / Meteora Liquidity Event Diamonds
   const liqEvents = Array.isArray(dossier?.series?.liquidityEvents) ? dossier.series.liquidityEvents : [];
   const liqGroup = el('g', { class: 'canyon-liq-pins' });
   const pinPoints = [];
@@ -798,8 +705,8 @@ export function renderExtractionCanyon({
     const cx = xAt(idx);
     const cy = yPrice(pt.priceUsd);
     const isRemove = String(ev.type || '').toLowerCase().includes('remove');
-    const color = isRemove ? '#C42B2B' : '#1B6E4B';
-    const diamond = `M ${cx} ${cy - 6} L ${cx + 5} ${cy} L ${cx} ${cy + 6} L ${cx - 5} ${cy} Z`;
+    const color = isRemove ? '#C42B2B' : '#0F766E';
+    const diamond = `M ${cx} ${cy - 5} L ${cx + 4.5} ${cy} L ${cx} ${cy + 5} L ${cx - 4.5} ${cy} Z`;
     liqGroup.appendChild(
       el('path', {
         d: diamond,
@@ -811,82 +718,108 @@ export function renderExtractionCanyon({
   });
   svg.appendChild(liqGroup);
 
-  // Layer 5: Wallet Cost Overlay — dated pin ONLY when a verified firstBuyDate exists in range;
-  // otherwise render ONLY the horizontal Average Cost Line (zero fabricated purchase date).
+  // Layer 6: Wallet Cost Overlay
+  // Dated vertical pin ONLY when verified firstBuyDate exists in range;
+  // otherwise horizontal Average Cost callout ONLY (zero fabricated date).
   if (walletPlot.active && walletAvgBuy >= minP && walletAvgBuy <= maxP) {
     const py = yPrice(walletAvgBuy);
     if (walletPlot.mode === 'dated-pin' && walletPlot.datedPinIndex !== null) {
       const px = xAt(walletPlot.datedPinIndex);
-      const pinG = el('g', { class: 'canyon-callout', 'data-overlay-kind': 'dated-buy-pin' });
+      const pinG = el('g', { class: 'canyon-pin-drop', 'data-overlay-kind': 'dated-buy-pin' });
+      const stemUp = py > padT + 48;
+      const stemTopY = stemUp ? py - 38 : py + 38;
+
+      pinG.appendChild(
+        el('line', {
+          x1: px,
+          y1: py,
+          x2: px,
+          y2: stemTopY,
+          stroke: '#0D0D0C',
+          'stroke-width': 1.5,
+        })
+      );
       pinG.appendChild(
         el('circle', {
           cx: px,
           cy: py,
-          r: 6,
-          fill: '#046193',
+          r: 4.8,
+          fill: '#0D0D0C',
           stroke: '#FFFFFF',
           'stroke-width': 2,
         })
       );
-      const pinText = walletPlot.pinTag;
-      const tagW = Math.max(142, Math.round(pinText.length * 7.6 + 22));
-      const tagH = 24;
-      const tagX = Math.min(padL + plotW - tagW - 4, Math.max(padL + 6, px - tagW / 2));
-      const tagY = py > padT + 40 ? py - 34 : py + 12;
-      pinG.appendChild(
-        el('rect', {
-          x: tagX,
-          y: tagY,
-          width: tagW,
-          height: tagH,
-          rx: 0,
-          fill: '#046193',
-        })
-      );
+
+      const alignRight = px > padL + plotW * 0.68;
+      const textX = alignRight ? px - 10 : px + 10;
+      const anchor = alignRight ? 'end' : 'start';
+      const labelY = stemUp ? stemTopY + 12 : stemTopY - 4;
       pinG.appendChild(
         el(
           'text',
           {
-            x: tagX + tagW / 2,
-            y: tagY + 16,
-            'text-anchor': 'middle',
-            fill: '#FFFFFF',
-            'font-family': 'JetBrains Mono, ui-monospace, monospace',
+            x: textX,
+            y: labelY,
+            'text-anchor': anchor,
+            fill: '#0D0D0C',
+            'font-family': 'Plus Jakarta Sans, system-ui, sans-serif',
             'font-size': 12,
             'font-weight': 700,
           },
-          pinText
+          `${walletPlot.pinTag} · ${formatPriceCompact(walletAvgBuy)}`
         )
       );
       svg.appendChild(pinG);
     } else {
-      // Unverified date: crisp horizontal average-cost callout anchored to left axis edge (no date dot)
-      const lineG = el('g', { class: 'canyon-callout', 'data-overlay-kind': 'horizontal-avg-cost' });
-      const tagText = `${walletPlot.bandLabel} (NO BUY DATE)`;
-      const tagW = Math.round(tagText.length * 7.2 + 18);
-      const tagH = 22;
-      const tagX = padL + 8;
-      const tagY = py > padT + 30 ? py - 28 : py + 8;
+      // Unverified buy date: clean stark editorial tag anchored away from peak window title
+      const lineG = el('g', { class: 'canyon-pin-drop', 'data-overlay-kind': 'horizontal-avg-cost' });
+      const tagText = `${walletPlot.bandLabel} · NO BUY DATE`;
+      const tagW = Math.round(tagText.length * 7.2 + 20);
+      const tagH = 24;
+      const overlapsPeak = (x, y) =>
+        Boolean(
+          peakLabelBox &&
+            x < peakLabelBox.x2 &&
+            x + tagW > peakLabelBox.x1 &&
+            y < peakLabelBox.y2 &&
+            y + tagH > peakLabelBox.y1
+        );
+      let tagX = padL + 8;
+      let tagY = py > padT + 32 ? py - 30 : py + 8;
+      if (overlapsPeak(tagX, tagY)) {
+        const belowY = py + 8;
+        const rightX = Math.max(padL + 8, padL + plotW - tagW - 8);
+        if (belowY + tagH <= padT + plotH && !overlapsPeak(tagX, belowY)) {
+          tagY = belowY;
+        } else if (!overlapsPeak(rightX, tagY)) {
+          tagX = rightX;
+        } else if (belowY + tagH <= padT + plotH && !overlapsPeak(rightX, belowY)) {
+          tagX = rightX;
+          tagY = belowY;
+        } else {
+          tagY = Math.min(padT + plotH - tagH - 4, peakLabelBox.y2 + 6);
+        }
+      }
       lineG.appendChild(
         el('rect', {
           x: tagX,
           y: tagY,
           width: tagW,
           height: tagH,
-          rx: 2,
-          fill: '#046193',
+          rx: 4,
+          fill: '#0D0D0C',
         })
       );
       lineG.appendChild(
         el(
           'text',
           {
-            x: tagX + 9,
-            y: tagY + 15,
+            x: tagX + 10,
+            y: tagY + 16,
             fill: '#FFFFFF',
             'font-family': 'JetBrains Mono, ui-monospace, monospace',
             'font-size': 12,
-            'font-weight': 700,
+            'font-weight': 600,
           },
           tagText
         )
@@ -895,14 +828,14 @@ export function renderExtractionCanyon({
     }
   }
 
-  // Layer 6: Interactive Synchronized Crosshair (Animation #3)
+  // Layer 7: Interactive Synchronized Crosshair
   const crossGroup = el('g', { class: 'canyon-crosshair-line', opacity: 0 });
   const crossLine = el('line', {
     x1: padL,
     y1: padT,
     x2: padL,
     y2: padT + plotH,
-    stroke: '#141413',
+    stroke: '#0D0D0C',
     'stroke-width': 1,
     'stroke-dasharray': '3 3',
   });
@@ -910,15 +843,15 @@ export function renderExtractionCanyon({
     cx: padL,
     cy: padT,
     r: 4.5,
-    fill: '#141413',
-    stroke: '#FBF8F3',
+    fill: '#0D0D0C',
+    stroke: '#FFFFFF',
     'stroke-width': 2,
   });
   const crossHolderDot = el('circle', {
     cx: padL,
     cy: padT,
     r: 3.5,
-    fill: '#64748B',
+    fill: '#6D6C6B',
     stroke: '#FFFFFF',
     'stroke-width': 1.5,
     opacity: 0,
@@ -928,7 +861,6 @@ export function renderExtractionCanyon({
   crossGroup.appendChild(crossHolderDot);
   svg.appendChild(crossGroup);
 
-  // Transparent pointer capture rect
   const hitRect = el('rect', {
     x: padL,
     y: padT,
@@ -936,14 +868,18 @@ export function renderExtractionCanyon({
     height: plotH,
     fill: 'transparent',
     style: 'cursor: crosshair;',
-    tabindex: '0', role: 'slider', 'aria-label': 'Price history by date',
-    'aria-valuemin': '1', 'aria-valuemax': String(points.length), 'aria-valuenow': String(points.length),
+    tabindex: '0',
+    role: 'slider',
+    'aria-label': 'Price history by date',
+    'aria-valuemin': '1',
+    'aria-valuemax': String(points.length),
+    'aria-valuenow': String(points.length),
   });
   svg.appendChild(hitRect);
 
   containerEl.appendChild(svg);
 
-  // Trigger Animation #1: Ink-Draw Reveal (respecting prefers-reduced-motion)
+  // Trigger Ink-Draw Reveal (respecting prefers-reduced-motion)
   const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!reduceMotion && animatedPaths.length > 0) {
     animatedPaths.forEach((p) => {
@@ -965,7 +901,6 @@ export function renderExtractionCanyon({
     });
   }
 
-  // Default inline readout (latest point)
   function updateReadout(pt) {
     if (!readoutEl || !pt) return;
     const gapHtml =
@@ -974,7 +909,7 @@ export function renderExtractionCanyon({
             const rawPct = ((pt.priceUsd - winnerSell) / winnerSell) * 100;
             const pct = Math.abs(rawPct) < 0.05 ? 0 : rawPct;
             const cls = pct < 0 ? 'delta-neg' : 'delta-pos';
-            return `<span>vs Sell Ceil: <span class="${cls}">${pct > 0 ? '+' : ''}${pct.toFixed(1)}%</span></span>`;
+            return `<span>vs Sell: <span class="${cls}">${pct > 0 ? '+' : ''}${pct.toFixed(1)}%</span></span>`;
           })()
         : '';
     const holdersHtml =
@@ -1035,7 +970,7 @@ export function renderExtractionCanyon({
 
   hitRect.addEventListener('focus', () => selectPoint(selected));
   hitRect.addEventListener('blur', onPointerLeave);
-  hitRect.addEventListener('keydown', e => {
+  hitRect.addEventListener('keydown', (e) => {
     const last = points.length - 1;
     const to = { Home: 0, End: last, ArrowLeft: selected - 1, ArrowRight: selected + 1 }[e.key];
     if (!Number.isFinite(to)) return;
